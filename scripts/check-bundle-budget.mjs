@@ -22,7 +22,7 @@ for (const file of files) {
   }
   // Exclude lazy-loaded WASM/HEIC chunks and worker-only heavy chunks?
   // Note: Worker JS is core Phase 1 except lazy heic-wasm chunk.
-  if (file.includes('heic-wasm')) {
+  if (file.includes('heic-wasm') || file.includes('wasm-bundle')) {
     const rawSize = statSync(join(ASSETS_DIR, file)).size;
     breakdown.push({ file, gzipBytes: gzipSync(readFileSync(join(ASSETS_DIR, file))).length, rawBytes: rawSize, lazy: true });
     continue;

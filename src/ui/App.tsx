@@ -1,0 +1,116 @@
+import type { JSX } from 'preact';
+import { useEffect, useMemo, useState } from 'preact/hooks';
+import { BatchProcessor, type BatchItem } from '../workers/batch';
+import { buildCleanedZip } from '../workers/zip';
+import { BatchToolbar } from './components/BatchToolbar';
+import { DropZone } from './components/DropZone';
+import { FileCard } from './components/FileCard';
+import { Header } from './components/Header';
+
+function detectPreferredTheme(): 'light' | 'dark' {
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  return 'light';
+}
+
+export function App(): JSX.Element {
+  const [theme, setTheme] = useState<'light' | 'dark'>(detectPreferredTheme);
+  const [stripIccProfile, setStripIccProfile] = useState(true);
+  const [items, setItems] = useState<readonly BatchItem[]>([]);
+  const processor = useMemo(() => new BatchProcessor(), []);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+  }, [theme]);
+
+  useEffect(() => {
+    const unsubscribe = processor.subscribe((next) => {
+      setItems(next);
+    });
+    const handleUnload = () => {
+      processor.dispose();
+    };
+    window.addEventListener('beforeunload', handleUnload);
+    return () => {
+      window.removeEventListener('beforeunload', handleUnload);
+      unsubscribe();
+      processor.dispose();
+    };
+  }, [processor]);
+
+  const handleFilesSelected = (files: readonly File[]) => {
+    processor.enqueueFiles(files, { stripIccProfile });
+  };
+
+  const handleDownloadAllZip = () => {
+    const entries = items
+      .filter((item): item is BatchItem & { result: NonNullable<BatchItem['result']> } => item.status === 'done' && Boolean(item.result))
+      .map((item) => ({
+        filename: item.result.randomName,
+        data: item.result.data,
+      }));
+
+    if (entries.length === 0) {
+      return;
+    }
+
+    const zip = buildCleanedZip(entries);
+    const blob = new Blob([new Uint8Array(zip.data)], { type: 'application/zip' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = zip.filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => {
+      URL.revokeObjectURL(url);
+    }, 1500);
+  };
+
+  return (
+    <div class="app-shell">
+      <Header
+        theme={theme}
+        onToggleTheme={() => {
+          setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+        }}
+        stripIccProfile={stripIccProfile}
+        onToggleStripIcc={(next) => {
+          setStripIccProfile(next);
+        }}
+      />
+
+      <main>
+        <DropZone onFilesSelected={handleFilesSelected} />
+
+        <BatchToolbar
+          items={items}
+          onDownloadAllZip={handleDownloadAllZip}
+          onClearAll={() => {
+            processor.clearAll();
+          }}
+        />
+
+        {items.length > 0 ? (
+          <ul class="file-list" aria-label="Danh sách ảnh đã chọn">
+            {items.map((item) => (
+              <FileCard
+                key={item.id}
+                item={item}
+                onRemove={(id) => {
+                  processor.removeItem(id);
+                }}
+              />
+            ))}
+          </ul>
+        ) : null}
+      </main>
+
+      <footer class="app-footer">
+        CleanShot (Giai đoạn 1) · Xử lý ảnh 100% cục bộ không máy chủ · Mã nguồn mở MIT
+      </footer>
+    </div>
+  );
+}
