@@ -22,7 +22,7 @@ export function buildCleanedZip(entries: readonly ZipEntryInput[]): BuiltZip {
   }
   const zipped = zipSync(files, { level: 0 });
   return {
-    filename: createRandomFilename('zip', 'cleanshot-batch'),
+    filename: createRandomFilename('zip', 'exif-scrub-batch'),
     data: zipped,
   };
 }

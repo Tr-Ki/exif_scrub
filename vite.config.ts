@@ -5,7 +5,7 @@ export default defineConfig({
   plugins: [
     preact(),
     {
-      name: 'cleanshot-dev-csp-relax',
+      name: 'exif-scrub-dev-csp-relax',
       transformIndexHtml(html, ctx) {
         if (!ctx.server) {
           return html;

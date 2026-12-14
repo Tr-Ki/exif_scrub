@@ -1,8 +1,8 @@
-# CleanShot (`exif_scrub`)
+# ExifScrub (`exif_scrub`)
 
-Công cụ web tĩnh chạy **100% trên trình duyệt** giúp người dùng Việt Nam kiểm tra dữ liệu ẩn, bảo vệ quyền riêng tư và xóa sạch metadata (GPS, model thiết bị, số serial, thời gian chụp, XMP, IPTC, thumbnail nhúng) khỏi ảnh trước khi đăng lên mạng xã hội.
+Công cụ web tĩnh chạy **100% trên trình duyệt** giúp người dùng Việt Nam kiểm tra dữ liệu ẩn, bảo vệ quyền riêng tư và xóa sạch metadata (GPS, model thiết bị, số serial, thời gian chụp, XMP, IPTC, C2PA/JUMBF, thumbnail nhúng, dữ liệu nối đuôi) khỏi ảnh trước khi đăng lên mạng xã hội.
 
-> **Trạng thái:** Hoàn thành **Giai đoạn 1 (Cốt lõi)** — toàn bộ unit tests, độ phủ code, kiểm chứng độc lập `exiftool-vendored`, Playwright E2E Network/A11y/20MB+ Perf đều pass.
+> **Trạng thái:** Hoàn thành **Giai đoạn 1 (Cốt lõi + Rà soát bảo mật Allowlist)** — toàn bộ unit tests, độ phủ code, kiểm chứng độc lập `exiftool-vendored`, Playwright E2E Network/A11y/20MB+ Perf đều pass.
 
 ---
 
@@ -10,17 +10,19 @@ Công cụ web tĩnh chạy **100% trên trình duyệt** giúp người dùng V
 
 - **Nhập & xử lý hàng loạt trong Web Worker:** Kéo thả hoặc chọn nhiều ảnh (`JPEG`, `PNG`, `WebP`, `HEIC/HEIF`), xử lý mượt ảnh lớn **20 MB+** mà không đơ giao diện (giới hạn an toàn 100 MB / 100 MP).
 - **Bảng "Ảnh của bạn đang để lộ gì":** Phân loại mức **Rủi ro cao / Trung bình / Thấp** kèm giải thích tiếng Việt dễ hiểu (hiển thị GPS dạng văn bản thuần, **tuyệt đối không nhúng bản đồ bên thứ ba**; phát hiện và cho phép xem thử thumbnail nhúng gốc nếu có).
-- **So sánh Trước / Sau & Tái xác minh:** Hiển thị đối chiếu dung lượng, tên file ngẫu nhiên (`crypto.getRandomValues`), danh sách segment/chunk đã xóa, và huy hiệu xác minh tự động `"Đã xác minh: 0 trường GPS, 0 trường thiết bị, 0 thumbnail nhúng"`.
-- **Tải đơn hoặc tải ZIP cục bộ:** Đóng gói `.zip` phía client bằng `fflate` (chế độ Store không nén lại ảnh).
+- **Làm sạch theo cơ chế Danh sách trắng (Allowlist) thất bại đóng (Fail-Closed):** Chỉ giữ lại các segment/chunk thiết yếu để giải mã điểm ảnh & màu sắc, loại bỏ toàn bộ phần còn lại kể cả `APP3–APP12`, `APP11` (JUMBF/C2PA), `APP15`, thumbnail JFIF, chunk PNG/WebP lạ, sub-chunk ẩn trong frame `ANMF`, và mọi byte nối đuôi sau `EOI`/`IEND`/RIFF.
+- **So sánh Trước / Sau & Tái xác minh:** Hiển thị đối chiếu dung lượng, tên file ngẫu nhiên `exif-scrub-<24hex>.<ext>` (`crypto.getRandomValues`), danh sách thành phần đã xóa, và huy hiệu xác minh độc lập `"Đã xác minh: 0 trường GPS, 0 trường thiết bị, 0 thumbnail nhúng"`. Nếu tái xác minh thất bại, ExifScrub từ chối trả file bẩn (`VERIFICATION_FAILED`).
+- **Tải đơn hoặc tải ZIP cục bộ:** Đóng gói `.zip` phía client (`exif-scrub-batch-<24hex>.zip`) bằng `fflate` (chế độ Store không nén lại ảnh).
 - **Trải nghiệm & Tiếp cận:** Hỗ trợ Dark Mode / Light Mode, giao diện responsive di động, đạt **0 lỗi critical/serious WCAG 2.2 AA** (kiểm tra bằng `@axe-core/playwright`).
 
 ---
 
-## Quyết định thiết kế: Vì sao xóa segment/chunk trực tiếp thay vì re-encode bằng Canvas?
+## Quyết định thiết kế: Allowlist nhị phân thay vì Canvas re-encode hay Denylist
 
-1. **Giữ nguyên chất lượng ảnh gốc (Lossless):** Nếu dùng `<canvas>.toDataURL()` / `toBlob()` cho mọi ảnh, ảnh JPEG sẽ bị giải nén và nén lại (tái lượng tử hóa), làm giảm độ nét và thay đổi dung lượng tệp. Với **JPEG (`Orientation = 1`)**, **PNG** và **WebP**, CleanShot phân tích cấu trúc nhị phân và xóa trực tiếp các khối metadata (`APP1`, `APP13`, `COM`, `APP2` MPF; `eXIf`, `tEXt`, `iTXt`, `zTXt`, `tIME`; `EXIF`, `XMP ` + cập nhật bit cờ `VP8X` và độ dài RIFF), giữ nguyên từng byte dữ liệu ảnh nén.
-2. **Xử lý đúng `Orientation ≠ 1`:** Nếu xóa EXIF của ảnh chụp dọc từ điện thoại (`Orientation = 6`, v.v.) mà không xoay pixel, ảnh đăng lên web sẽ bị nằm ngang hoặc lộn ngược. CleanShot tự phát hiện `Orientation > 1`, kiểm tra xem trình duyệt đã tự xoay `ImageBitmap` chưa (tránh xoay đúp), bake góc xoay đúng vào pixel ở chất lượng `95%`, rồi mới xóa toàn bộ EXIF và thumbnail nhúng.
-3. **HEIC/HEIF & Canvas Fallback:** Ảnh HEIC được giải mã cục bộ bằng `libheif-js` (WASM nhúng sẵn, zero network `fetch`) sang JPEG sạch. Canvas re-encode chỉ dùng khi bắt buộc (HEIC, `Orientation > 1`, hoặc file lỗi cấu trúc nhẹ) và luôn báo rõ cho người dùng.
+1. **Giữ nguyên chất lượng ảnh gốc (Lossless):** Nếu dùng `<canvas>.toBlob()` cho mọi ảnh, ảnh JPEG sẽ bị giải nén và nén lại, làm giảm chất lượng và thay đổi dung lượng tệp. Với **JPEG (`Orientation = 1`)**, **PNG** và **WebP**, ExifScrub phân tích cấu trúc nhị phân và giữ nguyên từng byte dữ liệu điểm ảnh nén.
+2. **Vì sao chọn Danh sách trắng (Allowlist) thay vì Danh sách đen (Denylist):** Danh sách đen dễ bỏ sót các khối dữ liệu mới hoặc độc quyền của hãng (như `APP11` JUMBF/C2PA xác thực nguồn gốc ảnh, `APP3–APP12`, `iDOT` của Apple, `caBX`/`prVW` trong PNG, `JUNK`/`LIST` trong WebP, thumbnail ẩn trong `APP0 JFIF`, hay ảnh phụ MPF/UltraHDR gain map nối sau `EOI`). Danh sách trắng chỉ giữ đúng các khối cần thiết để hiển thị ảnh (cộng hồ sơ màu ICC đã kiểm tra cấu trúc nếu người dùng chọn giữ) và tự động loại bỏ mọi thứ còn lại.
+3. **Xử lý đúng `Orientation ≠ 1`:** ExifScrub phát hiện `Orientation > 1` trên JPEG, kiểm tra kích thước `SOF` trước khi giải mã (chống decompression bomb) và tránh xoay đúp với trình duyệt đã tự xoay `ImageBitmap`, sau đó bake góc xoay vào pixel ở chất lượng `95%` rồi mới chạy làm sạch và tái xác minh.
+4. **HEIC/HEIF & Canvas Fallback:** Ảnh HEIC được giải mã cục bộ bằng `libheif-js` (WASM nhúng sẵn, zero network `fetch`) sang JPEG sạch. Canvas re-encode chỉ dùng khi bắt buộc (HEIC, `Orientation > 1`, hoặc container lỗi nhẹ có thể giải mã an toàn) và luôn báo rõ cho người dùng.
 
 ---
 
@@ -30,20 +32,20 @@ Công cụ web tĩnh chạy **100% trên trình duyệt** giúp người dùng V
 src/
 ├── core/               # Lõi xử lý thuần TypeScript (không phụ thuộc DOM)
 │   ├── format.ts       # Nhận diện định dạng qua magic bytes
-│   ├── filename.ts     # Sinh tên file ngẫu nhiên bằng crypto.getRandomValues
+│   ├── filename.ts     # Sinh tên file ngẫu nhiên exif-scrub-* bằng crypto.getRandomValues
 │   ├── inspect.ts      # Đọc metadata (exifr + WebP RIFF + raw marker scan)
-│   ├── jpeg.ts         # Xóa segment lossless JPEG (phân biệt APP2 ICC vs MPF)
-│   ├── png.ts          # Xóa chunk lossless PNG
-│   ├── webp.ts         # Xóa chunk lossless WebP + cập nhật cờ VP8X & RIFF size
-│   ├── orientation.ts  # Bake Orientation ≠ 1 + fallback canvas có cảnh báo
+│   ├── jpeg.ts         # Bộ lọc allowlist lossless JPEG (chuẩn hóa JFIF, lọc APP11/MPF/sau EOI)
+│   ├── png.ts          # Bộ lọc allowlist lossless PNG + kiểm tra CRC-32 & chunk critical
+│   ├── webp.ts         # Bộ lọc allowlist lossless WebP + lọc sub-chunk trong ANMF & RIFF size
+│   ├── orientation.ts  # Kiểm tra kích thước trước giải mã + bake Orientation ≠ 1 + fallback canvas
 │   ├── heic.ts         # Giải mã HEIC/HEIF qua libheif-js WASM cục bộ
-│   ├── verify.ts       # Tái xác minh đầu ra sau khi làm sạch
+│   ├── verify.ts       # Kiểm toán allowlist độc lập + exifr sau làm sạch (fail-closed)
 │   └── clean.ts        # Đường ống thống nhất inspect → strip/bake → verify
 ├── workers/            # Điều phối đa luồng & quản lý bộ nhớ
 │   ├── clean.worker.ts # Web Worker xử lý ảnh không chặn UI
 │   ├── batch.ts        # Hàng đợi (concurrency 1–2), ngưỡng dung lượng 50/100MB
 │   ├── object-urls.ts  # Theo dõi và thu hồi toàn bộ URL.createObjectURL
-│   └── zip.ts          # Đóng gói ZIP bằng fflate (Store mode)
+│   └── zip.ts          # Đóng gói ZIP exif-scrub-batch-* bằng fflate (Store mode)
 └── ui/                 # Giao diện Preact + CSS Custom Properties (Light/Dark)
 ```
 
@@ -76,12 +78,14 @@ npm run check:full
 
 ## Mô hình mối đe dọa tóm tắt & Hạn chế đã biết
 
-- **CleanShot bảo vệ chống lại:** Rò rỉ tọa độ GPS, model/serial máy ảnh, thời gian chụp, phần mềm chỉnh sửa, tên tác giả, **thumbnail nhúng trong EXIF** (thường sót ảnh gốc trước khi crop), rò rỉ tên file gốc, và rủi ro máy chủ lưu trữ ảnh (vì mọi bước chạy cục bộ với CSP `connect-src 'none'`).
-- **CleanShot KHÔNG bảo vệ chống lại (ở Giai đoạn 1):** Thông tin nhạy cảm nằm **ngay trên điểm ảnh** (khuôn mặt, số điện thoại, CCCD, biển số xe, mã QR, bối cảnh qua cửa sổ, tên cửa hàng — sẽ có công cụ che thủ công + gợi ý OCR cục bộ ở **Giai đoạn 2**), watermark ẩn do nền tảng mạng xã hội chèn sau khi đăng, hoặc nhận diện bối cảnh bằng AI OSINT.
-- **Hạn chế kỹ thuật đã biết:**
-  - Nếu người dùng chọn *giữ* hồ sơ màu ICC (`stripIccProfile = false`), chunk ICC vẫn được giữ để đảm bảo màu sắc chính xác (có thể tiết lộ không gian màu màn hình thiết bị).
-  - Ảnh HEIC và ảnh có `Orientation ≠ 1` bắt buộc phải mã hóa lại sang JPEG `95%` nên không còn là lossless tuyệt đối như JPEG `Orientation = 1`.
-  - Trình duyệt di động có thể giới hạn RAM nếu tải đồng thời quá nhiều ảnh trên 50 MB; CleanShot tự giảm concurrency xuống `1` và từ chối an toàn file > 100 MB hoặc > 100 MP.
+- **ExifScrub bảo vệ chống lại:** Rò rỉ tọa độ GPS, model/serial máy ảnh, thời gian chụp, phần mềm chỉnh sửa, tên tác giả, manifest C2PA/JUMBF, dữ liệu nối sau `EOI`/`IEND`/RIFF (như gain map / ảnh phụ MPF), **thumbnail nhúng trong EXIF hoặc JFIF**, rò rỉ tên file gốc, và rủi ro máy chủ lưu trữ ảnh (mọi bước chạy cục bộ với CSP `connect-src 'none'`).
+- **ExifScrub KHÔNG bảo vệ chống lại (ở Giai đoạn 1):** Thông tin nhạy cảm nằm **ngay trên điểm ảnh** (khuôn mặt, số điện thoại, CCCD, biển số xe, mã QR, bối cảnh qua cửa sổ, tên cửa hàng — sẽ có công cụ che thủ công + gợi ý OCR cục bộ ở **Giai đoạn 2**), watermark ẩn do nền tảng mạng xã hội chèn sau khi đăng, hoặc nhận diện bối cảnh bằng AI OSINT.
+- **Hạn chế đã biết (cần lưu ý trung thực):**
+  1. **Tệp HEIC thực tế từ iPhone chưa được kiểm chứng E2E trên trình duyệt:** Luồng giải mã `libheif-js` WASM hiện mới được kiểm thử ở mức unit test với mock `HeifDecoder` / khung RGBA và kiểm tra lỗi file hỏng, chưa chạy kiểm thử E2E với tệp `.heic` thật chụp từ iOS 17/18.
+  2. **Kiểm chứng đa trình duyệt (Firefox / Safari):** Bộ kiểm thử Playwright E2E hiện mới chạy trên Chromium Desktop; chưa chạy kiểm chứng thực tế trên Firefox và Safari (đặc biệt hành vi `OffscreenCanvas` 2D trong Web Worker trên Safari cũ, dù đã có cơ chế fallback về luồng chính).
+  3. **EXIF `Orientation` bên trong PNG/WebP:** Hiện tại cơ chế tự động bake góc xoay vào pixel trước khi xóa EXIF mới áp dụng cho **JPEG**; nếu tệp PNG (`eXIf`) hoặc WebP (`EXIF`) có cờ `Orientation ≠ 1`, việc xóa chunk EXIF có thể làm ảnh hiển thị theo hướng pixel thô chưa xoay.
+  4. **Hồ sơ màu ICC tùy chọn:** Nếu người dùng tắt tùy chọn *"Xóa luôn hồ sơ màu ICC"*, chunk ICC (đã kiểm tra cấu trúc cơ bản) sẽ được giữ lại để tránh lệch màu và có thể gián tiếp cho biết cấu hình màn hình thiết bị.
+  5. **Ngưỡng bộ nhớ thiết bị:** Ảnh trên 50 MB được xử lý tuần tự (concurrency = 1) và từ chối an toàn nếu vượt 100 MB hoặc 100 Megapixel.
 
 ---
 

@@ -17,7 +17,7 @@ export function Header({
     <header class="app-header">
       <div class="brand-group">
         <div class="brand-title-row">
-          <h1 class="brand-title">CleanShot</h1>
+          <h1 class="brand-title">ExifScrub</h1>
           <span class="privacy-pill" aria-label="Xử lý hoàn toàn cục bộ trên trình duyệt">
             100% trên trình duyệt · Không gửi ảnh ra ngoài
           </span>

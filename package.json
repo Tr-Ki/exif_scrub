@@ -1,9 +1,9 @@
 {
-  "name": "cleanshot",
+  "name": "exif-scrub",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "CleanShot (exif_scrub) — Client-side privacy tool to inspect, strip metadata (lossless), and redact sensitive info from images in the browser.",
+  "description": "ExifScrub (exif_scrub) — Client-side privacy tool to inspect and losslessly strip image metadata in the browser.",
   "license": "MIT",
   "scripts": {
     "dev": "vite --host 127.0.0.1",

@@ -14,7 +14,7 @@ describe('ObjectUrlRegistry', () => {
 
   it('tracks created ObjectURLs and revokes individually or all at once', () => {
     let seq = 0;
-    const createSpy = vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:cleanshot/${++seq}`);
+    const createSpy = vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:exif-scrub/${++seq}`);
     const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
 
     const reg = new ObjectUrlRegistry();
@@ -43,15 +43,15 @@ describe('buildCleanedZip', () => {
     const jpeg = createSyntheticJpeg();
     const png = createSyntheticPng();
     const zip = buildCleanedZip([
-      { filename: 'cleanshot-0001.jpg', data: jpeg },
-      { filename: 'cleanshot-0002.png', data: png },
+      { filename: 'exif-scrub-0001.jpg', data: jpeg },
+      { filename: 'exif-scrub-0002.png', data: png },
     ]);
 
-    expect(zip.filename).toMatch(/^cleanshot-batch-[0-9a-f]{24}\.zip$/);
+    expect(zip.filename).toMatch(/^exif-scrub-batch-[0-9a-f]{24}\.zip$/);
     const extracted = unzipSync(zip.data);
-    expect(Object.keys(extracted).sort()).toEqual(['cleanshot-0001.jpg', 'cleanshot-0002.png']);
-    expect(extracted['cleanshot-0001.jpg']).toEqual(jpeg);
-    expect(extracted['cleanshot-0002.png']).toEqual(png);
+    expect(Object.keys(extracted).sort()).toEqual(['exif-scrub-0001.jpg', 'exif-scrub-0002.png']);
+    expect(extracted['exif-scrub-0001.jpg']).toEqual(jpeg);
+    expect(extracted['exif-scrub-0002.png']).toEqual(png);
   });
 });
 
@@ -95,7 +95,7 @@ describe('BatchProcessor', () => {
     const items = processor.getItems();
     const jpgItem = items[0];
     expect(jpgItem?.result?.verification.verified).toBe(true);
-    expect(jpgItem?.result?.randomName).toMatch(/^cleanshot-[0-9a-f]{24}\.jpg$/);
+    expect(jpgItem?.result?.randomName).toMatch(/^exif-scrub-[0-9a-f]{24}\.jpg$/);
     // jpgItem has beforeUrl + afterUrl + thumbnailUrl; pngItem has beforeUrl + afterUrl
     expect(processor.activeObjectUrlCount).toBe(5);
 

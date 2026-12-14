@@ -52,7 +52,7 @@ describe('cleanImageBuffer pipeline', () => {
     expect(result.stripReport.reencodeReason).toBe('none');
     expect(result.verification.verified).toBe(true);
     expect(result.verification.hasThumbnail).toBe(false);
-    expect(result.randomName).toMatch(/^cleanshot-[0-9a-f]{24}\.jpg$/);
+    expect(result.randomName).toMatch(/^exif-scrub-[0-9a-f]{24}\.jpg$/);
   });
 
   it('bakes Orientation=6 into pixels and eliminates embedded EXIF thumbnail', async () => {

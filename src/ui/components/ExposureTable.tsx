@@ -57,7 +57,7 @@ export function ExposureTable({ inspect, thumbnailUrl }: ExposureTableProps): JS
 
       {inspect.orientation > 1 ? (
         <div class="notice-box notice-warning" role="status">
-          Ảnh gốc có cờ xoay <strong>Orientation = {inspect.orientation}</strong>. CleanShot tự động xoay thẳng
+          Ảnh gốc có cờ xoay <strong>Orientation = {inspect.orientation}</strong>. ExifScrub tự động xoay thẳng
           pixel trước khi xóa EXIF để ảnh không bị nghiêng/lộn ngược khi đăng lên mạng.
         </div>
       ) : null}
@@ -66,7 +66,7 @@ export function ExposureTable({ inspect, thumbnailUrl }: ExposureTableProps): JS
         <div class="thumb-preview-box">
           <div>
             <strong>Phát hiện ảnh thu nhỏ (thumbnail) nhúng trong EXIF:</strong> Thumbnail này có thể chứa ảnh gốc
-            trước khi cắt hoặc che vùng nhạy cảm. CleanShot đã xóa bỏ hoàn toàn khỏi ảnh đầu ra.
+            trước khi cắt hoặc che vùng nhạy cảm. ExifScrub đã xóa bỏ hoàn toàn khỏi ảnh đầu ra.
           </div>
           <div class="file-actions">
             <button

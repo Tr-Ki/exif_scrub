@@ -6,8 +6,8 @@ describe('createRandomFilename', () => {
     const first = createRandomFilename('jpg');
     const second = createRandomFilename('PNG');
 
-    expect(first).toMatch(/^cleanshot-[0-9a-f]{24}\.jpg$/);
-    expect(second).toMatch(/^cleanshot-[0-9a-f]{24}\.png$/);
+    expect(first).toMatch(/^exif-scrub-[0-9a-f]{24}\.jpg$/);
+    expect(second).toMatch(/^exif-scrub-[0-9a-f]{24}\.png$/);
     expect(first).not.toBe(second);
   });
 
