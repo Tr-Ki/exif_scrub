@@ -55,6 +55,14 @@ export function ExposureTable({ inspect, thumbnailUrl }: ExposureTableProps): JS
         </div>
       )}
 
+      {inspect.format === 'pdf' ? (
+        <div class="notice-box notice-warning" role="status">
+          <strong>Lưu ý về PDF:</strong> Khi viết lại tài liệu sạch để xóa metadata, mọi <strong>chữ ký số</strong>{' '}
+          (digital signature) và <strong>trường biểu mẫu tương tác</strong> (form AcroForm/Widget) sẽ bị loại bỏ hoặc mất
+          hiệu lực xác thực. Nội dung văn bản và hình ảnh hiển thị trong trang vẫn giữ nguyên.
+        </div>
+      ) : null}
+
       {inspect.orientation > 1 ? (
         <div class="notice-box notice-warning" role="status">
           {inspect.format === 'png' || inspect.format === 'webp' ? (

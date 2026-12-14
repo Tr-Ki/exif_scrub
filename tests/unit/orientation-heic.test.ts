@@ -151,6 +151,36 @@ describe('createBrowserPixelAdapter', () => {
       code: 'PIXEL_DIMENSIONS_EXCEEDED',
     });
     expect(decodeSpy).not.toHaveBeenCalled();
+
+    // Crafted simple VP8 lossy WebP claiming 20000 x 20000? Max VP8 14-bit is 16383x16383 = 268MP > 100MP
+    const bombVp8 = new Uint8Array(32);
+    bombVp8.set([0x52, 0x49, 0x46, 0x46, 24, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20], 0);
+    bombVp8[23] = 0x9d;
+    bombVp8[24] = 0x01;
+    bombVp8[25] = 0x2a;
+    bombVp8[26] = 0x00;
+    bombVp8[27] = 0x30; // 12288 wide
+    bombVp8[28] = 0x00;
+    bombVp8[29] = 0x30; // 12288 tall -> 150MP > 100MP
+    await expect(adapter.reencodeFallback(bombVp8, 'image/webp')).rejects.toMatchObject({
+      code: 'PIXEL_DIMENSIONS_EXCEEDED',
+    });
+
+    // Crafted VP8L lossless WebP claiming 12000 x 12000 (> 100MP)
+    const bombVp8l = new Uint8Array(30);
+    bombVp8l.set([0x52, 0x49, 0x46, 0x46, 22, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x4c], 0);
+    bombVp8l[20] = 0x2f;
+    const wMinus1 = 11999;
+    const hMinus1 = 11999;
+    const packed = (wMinus1 | (hMinus1 << 14)) >>> 0;
+    bombVp8l[21] = packed & 0xff;
+    bombVp8l[22] = (packed >> 8) & 0xff;
+    bombVp8l[23] = (packed >> 16) & 0xff;
+    bombVp8l[24] = (packed >> 24) & 0xff;
+    await expect(adapter.reencodeFallback(bombVp8l, 'image/webp')).rejects.toMatchObject({
+      code: 'PIXEL_DIMENSIONS_EXCEEDED',
+    });
+    expect(decodeSpy).not.toHaveBeenCalled();
   });
 
   it('rejects oversized decoded bitmaps cleanly', async () => {

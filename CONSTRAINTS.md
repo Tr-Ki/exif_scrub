@@ -55,17 +55,21 @@ Vi phạm bất kỳ quy tắc nào dưới đây sẽ bị `scripts/floor-guard
 
 Các chỉ số sẽ được đo tự động và ghi giá trị gốc ngay khi kết thúc Giai đoạn 1, sau đó chỉ được phép cải thiện (không được xấu đi quá dung sai 0.5%):
 
-| Metric | Baseline (GĐ 1) | Direction |
+| Metric | Baseline / Cap | Direction |
 |---|---|---|
 | Project-wide line coverage | 84.77% (`src/core/**`: 86.11%) | must not fall |
-| Main bundle size (gzipped, excl. lazy WASM/tessdata) | 90.90 kB (budget: 150.00 kB, xem [ADR-001](docs/adr/ADR-001-allowlist-bundle-ratchet.md)) | must not grow |
+| Main core bundle size (gzipped, excl. lazy chunks) | 90.90 kB (budget: **150.00 kB**, xem [ADR-001](docs/adr/ADR-001-allowlist-bundle-ratchet.md)) | must not grow / fail > 150 kB |
+| Lazy OCR (`vie+eng` + core + wasm + worker) | 5,720 kB (cap: **7,168.00 kB** / 7 MB gzip) | fail > 7 MB |
+| Lazy PDF (`pdf-lazy`) | 363 kB (cap: **400.00 kB** gzip) | fail > 400 kB |
+| Lazy QR (`jsqr-lazy`) | 46.35 kB (cap: **60.00 kB** gzip) | fail > 60 kB |
+| Lazy HEIC (`heic-wasm`, per-context runtime load) | 701.17 kB (cap: **800.00 kB** gzip; lưu ý build Vite tách riêng graph Worker + fallback = 1,402 kB tổng trên đĩa) | fail > 800 kB/context |
 
 ---
 
 ## Exceptions
 
-Hiện tại chưa có ngoại lệ nào. Mọi ngoại lệ (nếu phát sinh về sau) bắt buộc phải có **ID, Lý do, Người phê duyệt (Owner), và Ngày hết hạn (tối đa 90 ngày)**.
+Mọi ngoại lệ đều phải có **ID, Lý do, Người phê duyệt (Owner), và Ngày hết hạn (tối đa 90 ngày)**.
 
 | ID | Rule | Path | Reason | Owner | Expires |
 |---|---|---|---|---|---|
-| — | — | — | — | — | — |
+| EXC-001 | Zero `caches.open` in `src/` | `src/sw.ts` | PWA offline Service Worker chỉ được phép dùng Cache Storage cho tài sản tĩnh của bản build (`/` và `/assets/*.js,css`), cấm tuyệt đối lưu ảnh người dùng hoặc `blob:` (xem [ADR-002](docs/adr/ADR-002-pwa-offline-static-cache.md)) | Maintainer | 2027-03-14 |

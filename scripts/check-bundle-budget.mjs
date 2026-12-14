@@ -2,7 +2,12 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
-const MAX_CORE_GZIP_BYTES = 150 * 1024; // 150 kB per CONSTRAINTS.md
+const MAX_CORE_GZIP_BYTES = 150 * 1024; // 150.00 kB
+const MAX_OCR_GZIP_BYTES = 7 * 1024 * 1024; // 7.00 MB (7168 kB)
+const MAX_PDF_GZIP_BYTES = 400 * 1024; // 400.00 kB
+const MAX_QR_GZIP_BYTES = 60 * 1024; // 60.00 kB
+const MAX_HEIC_GZIP_BYTES = 800 * 1024; // 800.00 kB per runtime load
+
 const ASSETS_DIR = join(process.cwd(), 'dist', 'assets');
 
 let files;
@@ -14,42 +19,93 @@ try {
 }
 
 let totalCoreGzipBytes = 0;
+let ocrTotalGzipBytes = 0;
+let pdfTotalGzipBytes = 0;
+let qrTotalGzipBytes = 0;
+let heicTotalGzipBytes = 0;
+let heicMaxSingleGzipBytes = 0;
 const breakdown = [];
 
-for (const file of files) {
-  if (!file.endsWith('.js') && !file.endsWith('.css')) {
-    continue;
-  }
-  // Exclude lazy-loaded WASM/HEIC/PDF/QR/OCR chunks loaded only on demand via dynamic import() or lazy Worker
+function classifyLazyGroup(file) {
   if (
-    file.includes('heic-wasm') ||
-    file.includes('wasm-bundle') ||
-    file.includes('pdf-lazy') ||
-    file.includes('jsqr-lazy') ||
     file.includes('ocr-lazy') ||
     file.includes('ocr.worker') ||
     file.includes('pii-patterns') ||
     file.includes('tesseract-core')
   ) {
-    const rawSize = statSync(join(ASSETS_DIR, file)).size;
-    breakdown.push({ file, gzipBytes: gzipSync(readFileSync(join(ASSETS_DIR, file))).length, rawBytes: rawSize, lazy: true });
+    return 'ocr';
+  }
+  if (file.includes('pdf-lazy')) {
+    return 'pdf';
+  }
+  if (file.includes('jsqr-lazy')) {
+    return 'qr';
+  }
+  if (file.includes('heic-wasm') || file.includes('wasm-bundle')) {
+    return 'heic';
+  }
+  return null;
+}
+
+for (const file of files) {
+  if (!file.endsWith('.js') && !file.endsWith('.css')) {
     continue;
   }
-  const buf = readFileSync(join(ASSETS_DIR, file));
+  const fullPath = join(ASSETS_DIR, file);
+  const buf = readFileSync(fullPath);
+  const rawBytes = statSync(fullPath).size;
   const gz = gzipSync(buf).length;
+  const group = classifyLazyGroup(file);
+
+  if (group) {
+    breakdown.push({ file, gzipBytes: gz, rawBytes, lazy: true, group });
+    if (group === 'ocr') ocrTotalGzipBytes += gz;
+    else if (group === 'pdf') pdfTotalGzipBytes += gz;
+    else if (group === 'qr') qrTotalGzipBytes += gz;
+    else if (group === 'heic') {
+      heicTotalGzipBytes += gz;
+      heicMaxSingleGzipBytes = Math.max(heicMaxSingleGzipBytes, gz);
+    }
+    continue;
+  }
+
   totalCoreGzipBytes += gz;
-  breakdown.push({ file, gzipBytes: gz, rawBytes: buf.length, lazy: false });
+  breakdown.push({ file, gzipBytes: gz, rawBytes, lazy: false, group: 'core' });
 }
 
 for (const item of breakdown) {
   const kb = (item.gzipBytes / 1024).toFixed(2);
-  console.log(`  ${item.lazy ? '[lazy] ' : '[core] '}${item.file}: ${kb} kB gzip`);
+  console.log(`  ${item.lazy ? `[lazy:${item.group}] ` : '[core] '}${item.file}: ${kb} kB gzip`);
 }
 
-const totalKb = (totalCoreGzipBytes / 1024).toFixed(2);
-console.log(`Total Phase 1 core gzipped size: ${totalKb} kB (budget: 150.00 kB)`);
+console.log(`Total core gzipped size: ${(totalCoreGzipBytes / 1024).toFixed(2)} kB (budget: 150.00 kB)`);
+console.log(`Lazy OCR total gzipped size: ${(ocrTotalGzipBytes / 1024).toFixed(2)} kB (cap: 7168.00 kB / 7 MB)`);
+console.log(`Lazy PDF total gzipped size: ${(pdfTotalGzipBytes / 1024).toFixed(2)} kB (cap: 400.00 kB)`);
+console.log(`Lazy QR total gzipped size: ${(qrTotalGzipBytes / 1024).toFixed(2)} kB (cap: 60.00 kB)`);
+console.log(
+  `Lazy HEIC max single-context gzipped size: ${(heicMaxSingleGzipBytes / 1024).toFixed(2)} kB (cap: 800.00 kB; combined worker+main on disk: ${(heicTotalGzipBytes / 1024).toFixed(2)} kB)`,
+);
 
+const failures = [];
 if (totalCoreGzipBytes > MAX_CORE_GZIP_BYTES) {
-  console.error(`BUNDLE BUDGET EXCEEDED: ${totalCoreGzipBytes} > ${MAX_CORE_GZIP_BYTES} bytes`);
+  failures.push(`Core bundle exceeded: ${totalCoreGzipBytes} > ${MAX_CORE_GZIP_BYTES} bytes`);
+}
+if (ocrTotalGzipBytes > MAX_OCR_GZIP_BYTES) {
+  failures.push(`Lazy OCR bundle exceeded: ${ocrTotalGzipBytes} > ${MAX_OCR_GZIP_BYTES} bytes`);
+}
+if (pdfTotalGzipBytes > MAX_PDF_GZIP_BYTES) {
+  failures.push(`Lazy PDF bundle exceeded: ${pdfTotalGzipBytes} > ${MAX_PDF_GZIP_BYTES} bytes`);
+}
+if (qrTotalGzipBytes > MAX_QR_GZIP_BYTES) {
+  failures.push(`Lazy QR bundle exceeded: ${qrTotalGzipBytes} > ${MAX_QR_GZIP_BYTES} bytes`);
+}
+if (heicMaxSingleGzipBytes > MAX_HEIC_GZIP_BYTES) {
+  failures.push(`Lazy HEIC single-context chunk exceeded: ${heicMaxSingleGzipBytes} > ${MAX_HEIC_GZIP_BYTES} bytes`);
+}
+
+if (failures.length > 0) {
+  for (const f of failures) {
+    console.error(`BUNDLE BUDGET EXCEEDED: ${f}`);
+  }
   process.exit(1);
 }

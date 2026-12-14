@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  disposeOcrWorker,
   OCR_MODEL_DOWNLOAD_NOTICE_VI,
   runLocalOcrSuggestions,
   type OcrWorkerLike,
@@ -7,6 +8,11 @@ import {
 } from '../../src/core/ocr';
 
 describe('Offline OCR orchestrator', () => {
+  afterEach(() => {
+    disposeOcrWorker();
+    vi.unstubAllGlobals();
+  });
+
   it('exposes upfront local bundle size notice and spawns lazy worker cleanly', async () => {
     expect(OCR_MODEL_DOWNLOAD_NOTICE_VI).toMatch(/MB/);
     expect(OCR_MODEL_DOWNLOAD_NOTICE_VI).toMatch(/cục bộ/i);
@@ -72,5 +78,44 @@ describe('Offline OCR orchestrator', () => {
     await expect(
       runLocalOcrSuggestions({ data: rgba, width: 40, height: 40 }, { workerFactory: () => fakeWorker }),
     ).rejects.toThrow(/OCR/i);
+  });
+
+  it('propagates worker error payloads and rejects pending promises on disposeOcrWorker', async () => {
+    const errWorker: OcrWorkerLike = {
+      onmessage: null,
+      onerror: null,
+      postMessage(msg) {
+        queueMicrotask(() => {
+          errWorker.onmessage?.({
+            data: { id: msg.id, ok: false, error: 'Custom OCR failure' },
+          } as MessageEvent<OcrWorkerResponse>);
+        });
+      },
+      terminate() {},
+    };
+
+    const rgba = new Uint8ClampedArray(20 * 20 * 4).fill(255);
+    await expect(
+      runLocalOcrSuggestions({ data: rgba, width: 20, height: 20 }, { workerFactory: () => errWorker }),
+    ).rejects.toThrow('Custom OCR failure');
+
+    // Test shared Worker cleanup via disposeOcrWorker while a request is pending
+    const terminatedSpy = vi.fn();
+    class FakeWorker {
+      onmessage = null;
+      onerror = null;
+      postMessage() {
+        queueMicrotask(() => {
+          disposeOcrWorker();
+        });
+      }
+      terminate = terminatedSpy;
+    }
+    vi.stubGlobal('Worker', FakeWorker);
+
+    await expect(runLocalOcrSuggestions({ data: rgba, width: 20, height: 20 })).rejects.toThrow(
+      /OCR đã được đóng/i,
+    );
+    expect(terminatedSpy).toHaveBeenCalledTimes(1);
   });
 });

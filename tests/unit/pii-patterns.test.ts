@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { detectSensitiveOcrLines, maskSensitivePreview } from '../../src/core/pii-patterns';
+import {
+  detectSensitiveOcrLines,
+  maskSensitivePreview,
+  parseTesseractTsvToLines,
+} from '../../src/core/pii-patterns';
 
 describe('Vietnamese PII pattern detector on OCR words/lines', () => {
   it('detects VN phone numbers, emails, 12-digit CCCD, VN license plates, and context-aware bank accounts', () => {
@@ -79,5 +83,27 @@ describe('Vietnamese PII pattern detector on OCR words/lines', () => {
 
     expect(hits).toHaveLength(0);
     expect(maskSensitivePreview('0912345678')).toBe('091***78');
+    expect(maskSensitivePreview('ab')).toBe('***');
+    expect(maskSensitivePreview('123456')).toBe('12***56');
+  });
+
+  it('groups valid Tesseract TSV level-5 word boxes by line and ignores headers or empty rows', () => {
+    const tsv = [
+      'level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext',
+      '1\t1\t0\t0\t0\t0\t0\t0\t400\t300\t-1\t',
+      '5\t1\t1\t1\t1\t1\t20\t30\t40\t18\t95\tEmail:',
+      '5\t1\t1\t1\t1\t2\t68\t30\t150\t18\t95\tabc@example.vn',
+      '5\t1\t1\t1\t2\t1\t20\t60\t0\t18\t90\tbadwidth',
+      '5\t1\t1\t1\t2\t2\t20\t60\t40\t18\t90\t   ',
+      'badrow',
+    ].join('\n');
+
+    const lines = parseTesseractTsvToLines(tsv);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]?.words).toHaveLength(2);
+    const matches = detectSensitiveOcrLines(lines, 400, 300);
+    expect(matches).toHaveLength(1);
+    expect(matches[0]?.kind).toBe('email');
+    expect(matches[0]?.maskedPreview).toBe('ab***@example.vn');
   });
 });

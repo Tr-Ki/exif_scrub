@@ -91,13 +91,13 @@ export function CompareView({
 
       <div
         class={
-          result.stripReport.reencodeReason === 'canvas-fallback'
+          result.outputFormat === 'pdf' || result.stripReport.reencodeReason === 'canvas-fallback'
             ? 'notice-box notice-warning'
             : 'notice-box'
         }
       >
         {result.outputFormat === 'pdf'
-          ? 'PDF được viết lại sang cấu trúc mới hoàn toàn để xóa bỏ mọi phần sửa đổi tăng dần (incremental updates), từ điển Info, XMP, script, tệp đính kèm và ID tệp.'
+          ? 'PDF đã được viết lại sang cấu trúc mới hoàn toàn để xóa bỏ phần sửa đổi tăng dần (incremental updates), Info, XMP, script, đính kèm và ID tệp. Lưu ý: việc viết lại sẽ làm mất hiệu lực chữ ký số và loại bỏ form tương tác (AcroForm/Widget) nếu tệp gốc có.'
           : reencodeNoticeVi(result.stripReport.reencodeReason, result.stripReport.keptIccProfile)}
       </div>
     </div>
