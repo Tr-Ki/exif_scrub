@@ -202,7 +202,8 @@ export function OfflineLocationMap({ gps, allowOnlineMapLink }: OfflineLocationM
 
       <p class="notice-box notice-warning offline-map-disclaimer" role="note">
         <strong>Lưu ý phạm vi hiển thị:</strong> Bản đồ ngoại tuyến chỉ cho thấy khu vực (đường biên quốc gia và
-        tỉnh/thành từ Natural Earth, Public Domain), <strong>không thấy được phố hay số nhà</strong>.
+        tỉnh/thành từ Natural Earth, Public Domain), <strong>không thấy được phố hay số nhà</strong>. Dữ liệu bản đồ đã
+        được lược giản để giữ dung lượng nhẹ nên có thể thiếu chi tiết ranh giới nhỏ ngoài khu vực Đông Nam Á.
       </p>
 
       <div

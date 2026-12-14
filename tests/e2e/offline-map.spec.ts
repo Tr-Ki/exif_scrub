@@ -78,6 +78,7 @@ test('renders offline Natural Earth SVG map lazily with 0 external requests, key
   expect(await mapSvg.locator('path.map-country-path').count()).toBeGreaterThan(0);
   expect(await mapSvg.locator('path.map-province-path').count()).toBeGreaterThan(0);
   await expect(page.getByText(/Bản đồ ngoại tuyến chỉ cho thấy khu vực/)).toBeVisible();
+  await expect(page.getByText(/đã được lược giản.*ngoài khu vực Đông Nam Á/)).toBeVisible();
   await expect(page.getByText('Ước lượng ±15 m (ảnh không ghi độ chính xác)')).toBeVisible();
   await expect(page.getByText('1 căn nhà (~12 m)', { exact: true })).toBeVisible();
   await expect(page.getByText('1 con phố (~150 m)', { exact: true })).toBeVisible();
