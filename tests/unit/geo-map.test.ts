@@ -56,10 +56,15 @@ describe('offline geo-map core utilities', () => {
 
   it('compares GPS accuracy radius against house (~12m) and street (~150m) scale in Vietnamese', () => {
     const houseScale = computeAccuracyComparison(10, 'exif');
+    expect(houseScale.headingVi).toBe('Độ chính xác ghi trong EXIF: ±10 m');
     expect(houseScale.houseMultiple).toBeCloseTo(10 / 12, 2);
     expect(houseScale.streetMultiple).toBeCloseTo(10 / 150, 2);
     expect(houseScale.summaryVi).toMatch(/căn nhà/i);
     expect(houseScale.summaryVi).toMatch(/10 m/);
+
+    const estimatedDefault = computeAccuracyComparison(15, 'estimated');
+    expect(estimatedDefault.headingVi).toBe('Ước lượng ±15 m (ảnh không ghi độ chính xác)');
+    expect(estimatedDefault.summaryVi).toMatch(/ảnh không ghi độ chính xác/i);
 
     const streetScale = computeAccuracyComparison(120, 'estimated');
     expect(streetScale.summaryVi).toMatch(/con phố/i);

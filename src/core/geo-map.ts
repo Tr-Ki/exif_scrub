@@ -26,6 +26,7 @@ export interface AccuracyComparison {
   readonly source: 'exif' | 'estimated';
   readonly houseMultiple: number;
   readonly streetMultiple: number;
+  readonly headingVi: string;
   readonly summaryVi: string;
 }
 
@@ -194,10 +195,15 @@ export function computeAccuracyComparison(
   const safeMeters = Math.max(1, Math.round(accuracyMeters));
   const houseMultiple = safeMeters / TYPICAL_HOUSE_WIDTH_M;
   const streetMultiple = safeMeters / TYPICAL_STREET_LENGTH_M;
-  const sourceNote =
+  const headingVi =
     source === 'exif'
-      ? 'theo thẻ EXIF GPSHPositioningError trong ảnh'
-      : 'ước tính phổ biến của GPS điện thoại ngoài trời (~15 m)';
+      ? `Độ chính xác ghi trong EXIF: ±${safeMeters} m`
+      : `Ước lượng ±${safeMeters} m (ảnh không ghi độ chính xác)`;
+
+  const summaryPrefix =
+    source === 'exif'
+      ? `Bán kính sai số ±${safeMeters} m theo thẻ EXIF GPSHPositioningError trong ảnh.`
+      : `Ước lượng ±${safeMeters} m (ảnh không ghi độ chính xác — dùng mức phổ biến của GPS điện thoại ngoài trời).`;
 
   let scaleText: string;
   if (safeMeters <= 35) {
@@ -213,7 +219,8 @@ export function computeAccuracyComparison(
     source,
     houseMultiple,
     streetMultiple,
-    summaryVi: `Bán kính sai số ±${safeMeters} m (${sourceNote}). ${scaleText}`,
+    headingVi,
+    summaryVi: `${summaryPrefix} ${scaleText}`,
   };
 }
 

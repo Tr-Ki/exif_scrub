@@ -316,7 +316,7 @@ export function OfflineLocationMap({ gps, allowOnlineMapLink }: OfflineLocationM
 
       <div class="accuracy-compare-card">
         <div class="accuracy-compare-header">
-          <strong>Mức độ chính xác thực tế: ±{accuracyInfo.accuracyMeters} m</strong>
+          <strong>{accuracyInfo.headingVi}</strong>
           <span class="file-submeta">{accuracyInfo.summaryVi}</span>
         </div>
         <div class="accuracy-ruler-list" aria-label="Thước tỷ lệ trực quan so sánh sai số GPS">
@@ -327,7 +327,11 @@ export function OfflineLocationMap({ gps, allowOnlineMapLink }: OfflineLocationM
             </div>
           </div>
           <div class="accuracy-ruler-row">
-            <span class="accuracy-ruler-label">Sai số ảnh (±{accuracyInfo.accuracyMeters} m)</span>
+            <span class="accuracy-ruler-label">
+              {gps.accuracySource === 'estimated'
+                ? `Ước lượng (±${accuracyInfo.accuracyMeters} m)`
+                : `Sai số EXIF (±${accuracyInfo.accuracyMeters} m)`}
+            </span>
             <div class="accuracy-ruler-track">
               <div class="accuracy-bar accuracy-bar-gps" style={{ width: `${accuracyPct}%` }} />
             </div>
