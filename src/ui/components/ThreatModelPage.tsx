@@ -78,12 +78,24 @@ export function ThreatModelPage(): JSX.Element {
               cho tài liệu cần giữ xác thực chữ ký điện tử pháp lý.
             </li>
             <li>
-              <strong>Nội dung chữ &amp; ảnh hiển thị bên trong trang PDF:</strong> Với PDF, công cụ chỉ xóa metadata
-              cấu trúc; văn bản, số tài khoản hoặc hình ảnh nằm trên trang PDF <strong>vẫn hiển thị nguyên vẹn</strong>.
+              <strong>Nội dung chữ, ảnh &amp; tên font nhúng trong trang PDF:</strong> Với PDF, công cụ chỉ xóa
+              metadata cấu trúc; văn bản, số tài khoản hoặc hình ảnh nằm trên trang PDF{' '}
+              <strong>vẫn hiển thị nguyên vẹn</strong>. Ngoài ra, <strong>tên font/subset nhúng</strong> (ví dụ dạng{' '}
+              <code>ABCDEF+TimesNewRoman</code>) không thể xóa nếu không biến toàn bộ trang PDF thành ảnh (rasterize),
+              nên vẫn có thể gián tiếp gợi ý hệ điều hành hoặc phần mềm văn phòng đã xuất tệp.
             </li>
             <li>
-              <strong>Giới hạn của gợi ý OCR cục bộ:</strong> OCR (<code>vie+eng</code>) có thể bỏ sót chữ nghiêng, mờ,
-              viết tay hoặc gợi ý nhầm mã số; bạn luôn phải tự rà soát lại bằng mắt trước khi tải về.
+              <strong>PDF nén kiểu zip-bomb (<code>/ObjStm</code> / <code>FlateDecode</code> nén cực đại):</strong>{' '}
+              Dù ExifScrub chặn tệp đầu vào &gt; 100 MB và quét cả cấu trúc lẫn byte thô, một tệp PDF ác ý có tỉ lệ nén
+              cực cao vẫn có thể làm cạn RAM hoặc treo tab trình duyệt cục bộ (rủi ro DoS cục bộ, không gửi dữ liệu ra
+              ngoài).
+            </li>
+            <li>
+              <strong>Giới hạn &amp; mức che xem trước của gợi ý OCR cục bộ:</strong> OCR (<code>vie+eng</code>) có
+              thể bỏ sót chữ nghiêng, mờ, viết tay hoặc gợi ý nhầm mã số; bạn luôn phải tự rà soát lại bằng mắt trước
+              khi tải về. Trong bảng gợi ý, chuỗi xem trước (ví dụ <code>091***89</code>,{' '}
+              <code>ab***@domain.com</code>) chỉ tồn tại tạm trong RAM để bạn phân biệt đúng vùng cần che; bản chép OCR
+              thô bị xóa ngay sau khi khớp mẫu và không bao giờ ghi ra console hay storage.
             </li>
           </ul>
         </article>
