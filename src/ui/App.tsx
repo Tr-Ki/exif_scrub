@@ -6,7 +6,8 @@ import { BatchToolbar } from './components/BatchToolbar';
 import { DropZone } from './components/DropZone';
 import { FileCard } from './components/FileCard';
 import { Header } from './components/Header';
-import { ShieldCheckIcon, LayersIcon } from './components/Icons';
+import { LayersIcon, ShieldCheckIcon, WifiOffIcon } from './components/Icons';
+import { SelfVerifyPage } from './components/SelfVerifyPage';
 import { ThreatModelPage } from './components/ThreatModelPage';
 
 function detectPreferredTheme(): 'light' | 'dark' {
@@ -18,7 +19,7 @@ function detectPreferredTheme(): 'light' | 'dark' {
 
 export function App(): JSX.Element {
   const [theme, setTheme] = useState<'light' | 'dark'>(detectPreferredTheme);
-  const [activeView, setActiveView] = useState<'workspace' | 'threat-model'>('workspace');
+  const [activeView, setActiveView] = useState<'workspace' | 'threat-model' | 'self-verify'>('workspace');
   const [stripIccProfile, setStripIccProfile] = useState(true);
   const [items, setItems] = useState<readonly BatchItem[]>([]);
   const processor = useMemo(() => new BatchProcessor(), []);
@@ -108,11 +109,24 @@ export function App(): JSX.Element {
           <ShieldCheckIcon size={15} />
           <span>Mô hình mối đe dọa</span>
         </button>
+        <button
+          type="button"
+          class={activeView === 'self-verify' ? 'btn btn-primary btn-sm' : 'btn btn-sm'}
+          aria-current={activeView === 'self-verify' ? 'page' : undefined}
+          onClick={() => {
+            setActiveView('self-verify');
+          }}
+        >
+          <WifiOffIcon size={15} />
+          <span>Tự kiểm chứng</span>
+        </button>
       </nav>
 
       <main>
         {activeView === 'threat-model' ? (
           <ThreatModelPage />
+        ) : activeView === 'self-verify' ? (
+          <SelfVerifyPage />
         ) : (
           <>
             <DropZone onFilesSelected={handleFilesSelected} />
