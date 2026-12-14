@@ -1,0 +1,44 @@
+{
+  "name": "cleanshot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "CleanShot (exif_scrub) — Client-side privacy tool to inspect, strip metadata (lossless), and redact sensitive info from images in the browser.",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "verify:exiftool": "node scripts/verify-exiftool.mjs",
+    "test:e2e": "playwright test",
+    "check:fast": "npm run typecheck && npm run lint && node scripts/floor-guard.mjs",
+    "check:task": "npm run check:fast && npm run test:coverage && npm run verify:exiftool",
+    "check:full": "npm run check:task && npm run build && node scripts/check-bundle-budget.mjs && npm run test:e2e && npm audit --audit-level=high"
+  },
+  "dependencies": {
+    "exifr": "^7.1.3",
+    "fflate": "^0.8.2",
+    "libheif-js": "^1.18.2",
+    "preact": "^10.25.4"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.10.2",
+    "@eslint/js": "^9.22.0",
+    "@playwright/test": "^1.51.1",
+    "@preact/preset-vite": "^2.9.3",
+    "@types/node": "^22.13.10",
+    "@vitest/coverage-v8": "^5.1.2",
+    "eslint": "^9.22.0",
+    "exiftool-vendored": "^39.5.0",
+    "globals": "^17.0.0",
+    "jsdom": "^26.0.0",
+    "typescript": "^5.8.2",
+    "typescript-eslint": "^8.26.1",
+    "vite": "^6.4.1",
+    "vitest": "^5.1.2"
+  }
+}
