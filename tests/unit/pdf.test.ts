@@ -52,6 +52,76 @@ describe('PDF metadata scrubber', () => {
     expect(reloaded.catalog.has(PDFName.of('Metadata'))).toBe(false);
     expect(reloaded.catalog.has(PDFName.of('OpenAction'))).toBe(false);
     expect(reloaded.catalog.has(PDFName.of('Names'))).toBe(false);
+    expect(reloaded.catalog.has(PDFName.of('AcroForm'))).toBe(false);
+  });
+
+  it('strips XMP Metadata/PieceInfo/AF on page sub-objects and annotation authors/AA/chained Next JS', async () => {
+    const { PDFDict, PDFStream, PDFString } = await import('pdf-lib');
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([300, 300]);
+
+    // Embedded XObject with XMP Metadata + PieceInfo + AF
+    const xmpStream = doc.context.flateStream('<x:xmpmeta>SecretCamModel</x:xmpmeta>');
+    const embeddedFileStream = doc.context.flateStream('SECRET_ATTACHMENT_BYTES');
+    const afSpec = doc.context.obj({
+      Type: PDFName.of('Filespec'),
+      F: PDFString.of('secret.txt'),
+      EF: doc.context.obj({ F: doc.context.register(embeddedFileStream) }),
+    });
+    const imgStream = doc.context.flateStream(new Uint8Array([0, 0, 0]), {
+      Type: PDFName.of('XObject'),
+      Subtype: PDFName.of('Image'),
+      Width: 1,
+      Height: 1,
+      BitsPerComponent: 8,
+      ColorSpace: PDFName.of('DeviceGray'),
+      Metadata: doc.context.register(xmpStream),
+      PieceInfo: doc.context.obj({ Photoshop: doc.context.obj({ Private: PDFString.of('SecretLayer') }) }),
+      AF: [doc.context.register(afSpec)],
+    });
+    page.node.set(
+      PDFName.of('Resources'),
+      doc.context.obj({ XObject: doc.context.obj({ Im1: doc.context.register(imgStream) }) }),
+    );
+
+    // Comment annotation with author /T, /AA JavaScript, and chained /Next JS
+    const commentAnnot = doc.context.obj({
+      Type: PDFName.of('Annot'),
+      Subtype: PDFName.of('Text'),
+      Rect: [10, 10, 40, 40],
+      T: PDFString.of('secret.reviewer'),
+      Contents: PDFString.of('Hidden comment'),
+      AA: doc.context.obj({ E: doc.context.obj({ S: PDFName.of('JavaScript'), JS: PDFString.of('badAA()') }) }),
+      A: doc.context.obj({
+        S: PDFName.of('GoTo'),
+        Next: doc.context.obj({ S: PDFName.of('JavaScript'), JS: PDFString.of('badNext()') }),
+      }),
+    });
+    page.node.set(PDFName.of('Annots'), doc.context.obj([doc.context.register(commentAnnot)]));
+
+    const dirtyBytes = await doc.save({ useObjectStreams: false });
+    const res = await cleanPdfBuffer(dirtyBytes);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    const rawText = new TextDecoder('latin1').decode(res.data);
+    expect(rawText).not.toContain('SecretCamModel');
+    expect(rawText).not.toContain('SecretLayer');
+    expect(rawText).not.toContain('SECRET_ATTACHMENT_BYTES');
+    expect(rawText).not.toContain('secret.reviewer');
+    expect(rawText).not.toContain('Hidden comment');
+    expect(rawText).not.toContain('badAA');
+    expect(rawText).not.toContain('badNext');
+
+    const checkDoc = await PDFDocument.load(res.data, { updateMetadata: false });
+    for (const [, obj] of checkDoc.context.enumerateIndirectObjects()) {
+      const dict = obj instanceof PDFStream ? obj.dict : obj instanceof PDFDict ? obj : null;
+      if (!dict) continue;
+      expect(dict.has(PDFName.of('Metadata'))).toBe(false);
+      expect(dict.has(PDFName.of('PieceInfo'))).toBe(false);
+      expect(dict.has(PDFName.of('AF'))).toBe(false);
+      expect(dict.has(PDFName.of('AA'))).toBe(false);
+    }
   });
 
   it('rejects encrypted, corrupt, and oversized PDFs with clear error codes', async () => {

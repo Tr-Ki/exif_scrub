@@ -37,13 +37,18 @@ self.onmessage = async (event: MessageEvent<WorkerCleanRequest>) => {
   const adapter = createBrowserPixelAdapter();
   const bytes = new Uint8Array(req.buffer);
   let outcome: CleanOutcome;
-  if (req.action === 'redact') {
-    outcome = await redactAndCleanImage(bytes, req.sourceFormat, req.regions, req.options, adapter);
-  } else if (detectPdfFormat(bytes)) {
-    const { cleanPdfBuffer } = await import('../core/pdf');
-    outcome = await cleanPdfBuffer(bytes);
-  } else {
-    outcome = await cleanImageBuffer(bytes, req.options, adapter);
+  try {
+    if (req.action === 'redact') {
+      outcome = await redactAndCleanImage(bytes, req.sourceFormat, req.regions, req.options, adapter);
+    } else if (detectPdfFormat(bytes)) {
+      const { cleanPdfBuffer } = await import('../core/pdf');
+      outcome = await cleanPdfBuffer(bytes);
+    } else {
+      outcome = await cleanImageBuffer(bytes, req.options, adapter);
+    }
+  } finally {
+    // Zero-fill transferred input buffer inside worker after processing
+    bytes.fill(0);
   }
 
   const transferables: Transferable[] = [];

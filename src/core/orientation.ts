@@ -92,10 +92,40 @@ function readWebpHeaderDimensions(bytes: Uint8Array): { readonly width: number; 
   if (bytes.length < 30) {
     return null;
   }
+  // VP8X extended chunk
   if (bytes[12] === 0x56 && bytes[13] === 0x50 && bytes[14] === 0x38 && bytes[15] === 0x58) {
     const w = 1 + ((bytes[24] ?? 0) | ((bytes[25] ?? 0) << 8) | ((bytes[26] ?? 0) << 16));
     const h = 1 + ((bytes[27] ?? 0) | ((bytes[28] ?? 0) << 8) | ((bytes[29] ?? 0) << 16));
     return { width: w, height: h };
+  }
+  // VP8 lossy bitstream keyframe header: bytes[20..22] == 9D 01 2A
+  if (
+    bytes[12] === 0x56 &&
+    bytes[13] === 0x50 &&
+    bytes[14] === 0x38 &&
+    bytes[15] === 0x20 &&
+    bytes[23] === 0x9d &&
+    bytes[24] === 0x01 &&
+    bytes[25] === 0x2a
+  ) {
+    const rawW = (bytes[26] ?? 0) | ((bytes[27] ?? 0) << 8);
+    const rawH = (bytes[28] ?? 0) | ((bytes[29] ?? 0) << 8);
+    return { width: rawW & 0x3fff, height: rawH & 0x3fff };
+  }
+  // VP8L lossless bitstream signature 0x2f at byte 20
+  if (
+    bytes[12] === 0x56 &&
+    bytes[13] === 0x50 &&
+    bytes[14] === 0x38 &&
+    bytes[15] === 0x4c &&
+    bytes[20] === 0x2f
+  ) {
+    const b1 = bytes[21] ?? 0;
+    const b2 = bytes[22] ?? 0;
+    const b3 = bytes[23] ?? 0;
+    const b4 = bytes[24] ?? 0;
+    const bits = (b1 | (b2 << 8) | (b3 << 16) | (b4 << 24)) >>> 0;
+    return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 };
   }
   return null;
 }

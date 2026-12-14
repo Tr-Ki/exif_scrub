@@ -67,6 +67,7 @@ test('local QR/barcode and offline vie+eng OCR suggest regions on demand under c
   test.setTimeout(60000);
 
   const unexpectedRequests: string[] = [];
+  const failedRequests: string[] = [];
   const consoleErrors: string[] = [];
   let runtimeStarted = false;
 
@@ -79,10 +80,22 @@ test('local QR/barcode and offline vie+eng OCR suggest regions on demand under c
       }
     }
   });
+  page.on('requestfailed', (req) => {
+    failedRequests.push(`${req.method()} ${req.url()} (${req.failure()?.errorText ?? 'failed'})`);
+  });
   page.on('console', (msg) => {
     if (msg.type() === 'error') {
       consoleErrors.push(msg.text());
     }
+  });
+
+  await page.addInitScript(() => {
+    (window as unknown as { __cspViolations?: string[] }).__cspViolations = [];
+    document.addEventListener('securitypolicyviolation', (e) => {
+      (window as unknown as { __cspViolations?: string[] }).__cspViolations?.push(
+        `${e.violatedDirective}:${e.blockedURI}`,
+      );
+    });
   });
 
   await page.goto('/');
@@ -136,6 +149,11 @@ test('local QR/barcode and offline vie+eng OCR suggest regions on demand under c
     session: window.sessionStorage.length,
   }));
   expect(storageCounts).toEqual({ local: 0, session: 0 });
+  const cspViolations = await page.evaluate(
+    () => (window as unknown as { __cspViolations?: string[] }).__cspViolations ?? [],
+  );
+  expect(cspViolations).toEqual([]);
+  expect(failedRequests).toEqual([]);
   expect(unexpectedRequests).toEqual([]);
   expect(consoleErrors).toEqual([]);
 });

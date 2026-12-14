@@ -1,5 +1,9 @@
 /// <reference types="vite/client" />
 
+declare module 'virtual:ocr-wasm' {
+  export default function getOcrWasmBytes(): Uint8Array;
+}
+
 declare module 'virtual:tessdata-vie' {
   export default function getVieCompressedTrainedData(): Uint8Array;
 }
@@ -8,7 +12,7 @@ declare module 'virtual:tessdata-eng' {
   export default function getEngCompressedTrainedData(): Uint8Array;
 }
 
-declare module 'tesseract.js-core/tesseract-core-lstm.wasm.js' {
+declare module 'tesseract.js-core/tesseract-core-lstm.js' {
   export interface TesseractFsLike {
     mkdir(path: string): void;
     writeFile(path: string, data: Uint8Array): void;
@@ -34,6 +38,7 @@ declare module 'tesseract.js-core/tesseract-core-lstm.wasm.js' {
   }
 
   export default function createTesseractCore(options?: {
+    wasmBinary?: Uint8Array;
     print?: (text: string) => void;
     printErr?: (text: string) => void;
   }): Promise<TesseractCoreInstance>;

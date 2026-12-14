@@ -50,12 +50,17 @@ export function applyRedactionsToRgba(
       continue;
     }
 
-    // Large-block pixelate: block size at least 16px, scaling up for large boxes so fine text/barcodes cannot be recovered
+    // Large-block pixelate: block size at least 16px; absorb remainder so every cell is >= min(dim, blockSize)
     const blockSize = Math.max(MIN_PIXELATE_BLOCK_SIZE, Math.round(Math.min(boxW, boxH) / 4));
-    for (let by = y0; by < y1; by += blockSize) {
-      const cellYEnd = Math.min(y1, by + blockSize);
-      for (let bx = x0; bx < x1; bx += blockSize) {
-        const cellXEnd = Math.min(x1, bx + blockSize);
+    const cols = Math.max(1, Math.floor(boxW / blockSize));
+    const rows = Math.max(1, Math.floor(boxH / blockSize));
+
+    for (let r = 0; r < rows; r++) {
+      const by = y0 + Math.round((r * boxH) / rows);
+      const cellYEnd = y0 + Math.round(((r + 1) * boxH) / rows);
+      for (let c = 0; c < cols; c++) {
+        const bx = x0 + Math.round((c * boxW) / cols);
+        const cellXEnd = x0 + Math.round(((c + 1) * boxW) / cols);
         let sumR = 0;
         let sumG = 0;
         let sumB = 0;

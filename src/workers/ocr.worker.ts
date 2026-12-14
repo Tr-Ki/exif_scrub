@@ -1,5 +1,5 @@
 import { gunzipSync } from 'fflate';
-import type { TesseractCoreInstance } from 'tesseract.js-core/tesseract-core-lstm.wasm.js';
+import type { TesseractCoreInstance } from 'tesseract.js-core/tesseract-core-lstm.js';
 import {
   detectSensitiveOcrLines,
   parseTesseractTsvToLines,
@@ -25,16 +25,22 @@ let cachedCore: Promise<TesseractCoreInstance> | null = null;
 async function getOcrCore(): Promise<TesseractCoreInstance> {
   if (!cachedCore) {
     cachedCore = (async () => {
-      const [{ default: createCore }, { default: getVieGz }, { default: getEngGz }] = await Promise.all([
-        import('tesseract.js-core/tesseract-core-lstm.wasm.js'),
-        import('virtual:tessdata-vie'),
-        import('virtual:tessdata-eng'),
-      ]);
+      const [{ default: createCore }, { default: getOcrWasm }, { default: getVieGz }, { default: getEngGz }] =
+        await Promise.all([
+          import('tesseract.js-core/tesseract-core-lstm.js'),
+          import('virtual:ocr-wasm'),
+          import('virtual:tessdata-vie'),
+          import('virtual:tessdata-eng'),
+        ]);
 
+      let wasmBinary: Uint8Array | null = getOcrWasm();
       const core = await createCore({
+        wasmBinary,
         print: () => undefined,
         printErr: () => undefined,
       });
+      wasmBinary.fill(0);
+      wasmBinary = null;
 
       try {
         core.FS.mkdir('/tessdata');

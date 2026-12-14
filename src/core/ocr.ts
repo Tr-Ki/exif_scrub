@@ -76,6 +76,9 @@ export function disposeOcrWorker(): void {
     sharedWorker.terminate();
     sharedWorker = null;
   }
+  for (const [, entry] of pendingResolvers) {
+    entry.reject(new Error('Trình nhận diện OCR đã được đóng'));
+  }
   pendingResolvers.clear();
 }
 

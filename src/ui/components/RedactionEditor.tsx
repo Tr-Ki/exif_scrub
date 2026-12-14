@@ -22,6 +22,7 @@ export function RedactionEditor({ afterUrl, filename, onApplyRedaction }: Redact
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const dragStartRef = useRef<{ x: number; y: number } | null>(null);
+  const afterUrlGenRef = useRef(0);
 
   const [mode, setMode] = useState<'blackout' | 'pixelate'>('blackout');
   const [imageSize, setImageSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
@@ -48,9 +49,17 @@ export function RedactionEditor({ afterUrl, filename, onApplyRedaction }: Redact
 
   useEffect(() => {
     let active = true;
+    const gen = ++afterUrlGenRef.current;
+    setImageSize({ w: 0, h: 0 });
+    setHistory([{ regions: [], selectedIndex: null }]);
+    setHistoryIdx(0);
+    setDraftBox(null);
+    setSuggestions([]);
+    setDetectStatus({ busy: null, message: null, error: null });
+
     const img = new Image();
     img.onload = () => {
-      if (!active) {
+      if (!active || afterUrlGenRef.current !== gen) {
         return;
       }
       imgRef.current = img;
@@ -145,9 +154,13 @@ export function RedactionEditor({ afterUrl, filename, onApplyRedaction }: Redact
     if (!snap) {
       return;
     }
+    const gen = afterUrlGenRef.current;
     setDetectStatus({ busy: 'qr', message: 'Đang quét mã QR / mã vạch cục bộ…', error: null });
     try {
       const found = await detectQrAndBarcodes(snap, imgRef.current as unknown as ImageBitmap);
+      if (afterUrlGenRef.current !== gen) {
+        return;
+      }
       setSuggestions((prev) => {
         const nonQr = prev.filter((item) => item.kind !== 'qr-barcode');
         return [...nonQr, ...found];
@@ -161,7 +174,11 @@ export function RedactionEditor({ afterUrl, filename, onApplyRedaction }: Redact
         error: null,
       });
     } catch {
-      setDetectStatus({ busy: null, message: null, error: 'Không thể chạy trình quét QR cục bộ.' });
+      if (afterUrlGenRef.current === gen) {
+        setDetectStatus({ busy: null, message: null, error: 'Không thể chạy trình quét QR cục bộ.' });
+      }
+    } finally {
+      snap.data.fill(0);
     }
   };
 
@@ -170,6 +187,7 @@ export function RedactionEditor({ afterUrl, filename, onApplyRedaction }: Redact
     if (!snap) {
       return;
     }
+    const gen = afterUrlGenRef.current;
     setDetectStatus({
       busy: 'ocr',
       message: 'Đang nạp mô hình OCR cục bộ (vie+eng) và nhận diện chuỗi nhạy cảm…',
@@ -177,6 +195,9 @@ export function RedactionEditor({ afterUrl, filename, onApplyRedaction }: Redact
     });
     try {
       const found = await runLocalOcrSuggestions(snap);
+      if (afterUrlGenRef.current !== gen) {
+        return;
+      }
       setSuggestions((prev) => {
         const qrOnly = prev.filter((item) => item.kind === 'qr-barcode');
         return [...qrOnly, ...found];
@@ -190,11 +211,15 @@ export function RedactionEditor({ afterUrl, filename, onApplyRedaction }: Redact
         error: null,
       });
     } catch (err) {
-      setDetectStatus({
-        busy: null,
-        message: null,
-        error: err instanceof Error ? err.message : 'Lỗi khi chạy OCR cục bộ.',
-      });
+      if (afterUrlGenRef.current === gen) {
+        setDetectStatus({
+          busy: null,
+          message: null,
+          error: err instanceof Error ? err.message : 'Lỗi khi chạy OCR cục bộ.',
+        });
+      }
+    } finally {
+      snap.data.fill(0);
     }
   };
 

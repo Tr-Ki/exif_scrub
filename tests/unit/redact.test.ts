@@ -79,6 +79,20 @@ describe('manual pixel redaction (blackout & large-block pixelate)', () => {
     expect(working[0]).toBe(original[0]);
   });
 
+  it('merges remainder strips in pixelate mode so 17x17 or N*block+1 regions never leave 1x1 original pixels', () => {
+    const original = buildPatternRgba(64, 64);
+    const working = new Uint8ClampedArray(original);
+
+    applyRedactionsToRgba(working, 64, 64, [{ x: 4, y: 4, width: 17, height: 17, mode: 'pixelate' }]);
+
+    // Every pixel in the 17x17 box must share the single 17x17 block average (no 1x1 unredacted corner)
+    const firstIdx = (4 * 64 + 4) * 4;
+    const cornerIdx = (20 * 64 + 20) * 4;
+    expect(working[cornerIdx]).toBe(working[firstIdx]);
+    expect(working[cornerIdx + 1]).toBe(working[firstIdx + 1]);
+    expect(working[cornerIdx + 2]).toBe(working[firstIdx + 2]);
+  });
+
   it('clamps out-of-bounds coordinates and ignores empty regions safely', () => {
     const original = buildPatternRgba(32, 32);
     const working = new Uint8ClampedArray(original);

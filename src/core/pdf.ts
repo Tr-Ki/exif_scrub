@@ -1,3 +1,5 @@
+import type * as PdfLibModuleType from 'pdf-lib';
+import type { PDFDict as PdfDictType } from 'pdf-lib';
 import { createRandomFilename } from './filename';
 import { detectPdfFormat } from './pdf-detect';
 import type { ExposureItem, InspectResult, CleanOutcome } from './types';
@@ -11,16 +13,34 @@ export interface PdfInspectReport extends InspectResult {
 }
 
 function hasPdfIncrementalUpdate(bytes: Uint8Array): boolean {
-  // Multiple %%EOF markers indicate incremental update revisions that may retain prior metadata/content
-  const text = new TextDecoder('latin1').decode(bytes);
-  const matches = text.match(/%%EOF/g);
-  return (matches?.length ?? 0) > 1;
+  // Scan raw bytes directly for %%EOF markers without decoding up to 100 MB into a JS string
+  let count = 0;
+  for (let i = 0; i <= bytes.length - 5; i++) {
+    if (
+      bytes[i] === 0x25 && // %
+      bytes[i + 1] === 0x25 && // %
+      bytes[i + 2] === 0x45 && // E
+      bytes[i + 3] === 0x4f && // O
+      bytes[i + 4] === 0x46 // F
+    ) {
+      count += 1;
+      if (count > 1) {
+        return true;
+      }
+      i += 4;
+    }
+  }
+  return false;
 }
 
-export async function inspectPdfMetadata(bytes: Uint8Array): Promise<PdfInspectReport> {
-  const { PDFDocument, PDFDict, PDFName } = await import('pdf-lib');
-  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+type PdfLibModule = typeof PdfLibModuleType;
 
+function inspectLoadedPdf(
+  doc: Awaited<ReturnType<PdfLibModule['PDFDocument']['load']>>,
+  bytes: Uint8Array,
+  pdfLib: PdfLibModule,
+): PdfInspectReport {
+  const { PDFDict, PDFName } = pdfLib;
   if (doc.isEncrypted || doc.context.trailerInfo.Encrypt !== undefined) {
     throw new Error('ENCRYPTED_PDF');
   }
@@ -176,6 +196,65 @@ export async function inspectPdfMetadata(bytes: Uint8Array): Promise<PdfInspectR
   };
 }
 
+export async function inspectPdfMetadata(bytes: Uint8Array): Promise<PdfInspectReport> {
+  const pdfLib = await import('pdf-lib');
+  const doc = await pdfLib.PDFDocument.load(bytes, { updateMetadata: false });
+  return inspectLoadedPdf(doc, bytes, pdfLib);
+}
+
+const REMOVED_GRAPH_KEYS = [
+  'Metadata',
+  'PieceInfo',
+  'AF',
+  'AA',
+  'OpenAction',
+  'Names',
+  'JavaScript',
+  'EmbeddedFiles',
+  'EF',
+  'Thumb',
+  'RichMediaSettings',
+  'RichMediaContent',
+] as const;
+
+const DANGEROUS_ACTION_TYPES = new Set([
+  'JavaScript',
+  'Launch',
+  'SubmitForm',
+  'ImportData',
+  'URI',
+  'GoToE',
+  'GoToR',
+]);
+
+const UNSAFE_ANNOT_SUBTYPES = new Set([
+  'FileAttachment',
+  'RichMedia',
+  '3D',
+  'Sound',
+  'Movie',
+  'Screen',
+]);
+
+const PRIVACY_ANNOT_SUBTYPES = new Set([
+  'Text',
+  'FreeText',
+  'Popup',
+  'Highlight',
+  'Underline',
+  'StrikeOut',
+  'Squiggly',
+  'Line',
+  'Square',
+  'Circle',
+  'Polygon',
+  'PolyLine',
+  'Stamp',
+  'Caret',
+  'Ink',
+  'Widget',
+]);
+
 /**
  * Rewrites a PDF into a brand-new PDFDocument (eliminating incremental update history,
  * Info dictionary, XMP Metadata, JavaScript/OpenAction/EmbeddedFiles, page Thumbnails,
@@ -197,7 +276,8 @@ export async function cleanPdfBuffer(bytes: Uint8Array): Promise<CleanOutcome> {
   }
 
   try {
-    const { PDFArray, PDFDict, PDFDocument, PDFName } = await import('pdf-lib');
+    const pdfLib = await import('pdf-lib');
+    const { PDFArray, PDFDict, PDFDocument, PDFName, PDFStream } = pdfLib;
 
     let srcDoc: Awaited<ReturnType<typeof PDFDocument.load>>;
     try {
@@ -226,50 +306,94 @@ export async function cleanPdfBuffer(bytes: Uint8Array): Promise<CleanOutcome> {
       };
     }
 
-    const beforeInspect = await inspectPdfMetadata(bytes);
+    const beforeInspect = inspectLoadedPdf(srcDoc, bytes, pdfLib);
 
     // Build a clean brand-new PDFDocument to discard all old incremental revisions & unreferenced objects
     const cleanDoc = await PDFDocument.create({ updateMetadata: false });
     const indices = srcDoc.getPageIndices();
     const copiedPages = await cleanDoc.copyPages(srcDoc, indices);
 
-    for (const page of copiedPages) {
-      page.node.delete(PDFName.of('Thumb'));
-      page.node.delete(PDFName.of('Metadata'));
-      page.node.delete(PDFName.of('AA'));
-      page.node.delete(PDFName.of('PieceInfo'));
+    const isUnsafeAction = (dict: PdfDictType): boolean => {
+      const s = dict.get(PDFName.of('S'));
+      return s instanceof PDFName && DANGEROUS_ACTION_TYPES.has(s.decodeText());
+    };
 
-      // Strip FileAttachment or JavaScript annotations if present
+    const sanitizeDict = (dict: PdfDictType) => {
+      for (const key of REMOVED_GRAPH_KEYS) {
+        dict.delete(PDFName.of(key));
+      }
+      dict.delete(PDFName.of('Next'));
+
+      const typeVal = dict.get(PDFName.of('Type'));
+      if (typeVal === PDFName.of('Thread')) {
+        dict.delete(PDFName.of('I'));
+      }
+
+      if (isUnsafeAction(dict)) {
+        dict.delete(PDFName.of('S'));
+        dict.delete(PDFName.of('JS'));
+        dict.delete(PDFName.of('F'));
+        dict.delete(PDFName.of('Win'));
+        dict.delete(PDFName.of('Unix'));
+        dict.delete(PDFName.of('Mac'));
+        dict.delete(PDFName.of('URI'));
+      }
+
+      const inlineAction = dict.lookup(PDFName.of('A'));
+      if (inlineAction instanceof PDFDict) {
+        inlineAction.delete(PDFName.of('Next'));
+        if (isUnsafeAction(inlineAction)) {
+          dict.delete(PDFName.of('A'));
+        }
+      }
+
+      const subtype = dict.get(PDFName.of('Subtype'));
+      const isAnnot = typeVal === PDFName.of('Annot') || subtype !== undefined;
+      if (isAnnot && subtype instanceof PDFName && PRIVACY_ANNOT_SUBTYPES.has(subtype.decodeText())) {
+        dict.delete(PDFName.of('T'));
+        dict.delete(PDFName.of('TU'));
+        dict.delete(PDFName.of('Contents'));
+        dict.delete(PDFName.of('RC'));
+        dict.delete(PDFName.of('M'));
+        dict.delete(PDFName.of('CreationDate'));
+        dict.delete(PDFName.of('Subj'));
+        dict.delete(PDFName.of('V'));
+        dict.delete(PDFName.of('A'));
+      }
+    };
+
+    for (const page of copiedPages) {
+      page.node.delete(PDFName.of('B'));
       const annots = page.node.lookup(PDFName.of('Annots'));
       if (annots instanceof PDFArray) {
         for (let i = annots.size() - 1; i >= 0; i--) {
           const annot = annots.lookup(i);
-          if (annot instanceof PDFDict) {
-            const subtype = annot.get(PDFName.of('Subtype'));
-            if (subtype === PDFName.of('FileAttachment')) {
-              annots.remove(i);
-              continue;
-            }
-            const action = annot.lookup(PDFName.of('A'));
-            if (action instanceof PDFDict) {
-              const s = action.get(PDFName.of('S'));
-              if (s === PDFName.of('JavaScript') || s === PDFName.of('Launch')) {
-                annots.remove(i);
-              }
-            }
+          if (!(annot instanceof PDFDict)) {
+            continue;
           }
+          const subtype = annot.get(PDFName.of('Subtype'));
+          if (subtype instanceof PDFName && UNSAFE_ANNOT_SUBTYPES.has(subtype.decodeText())) {
+            annots.remove(i);
+            continue;
+          }
+          sanitizeDict(annot);
         }
       }
       cleanDoc.addPage(page);
     }
 
-    // Remove Catalog-level metadata, scripts, embedded files, and piece info
-    cleanDoc.catalog.delete(PDFName.of('Metadata'));
-    cleanDoc.catalog.delete(PDFName.of('OpenAction'));
-    cleanDoc.catalog.delete(PDFName.of('AA'));
-    cleanDoc.catalog.delete(PDFName.of('Names'));
-    cleanDoc.catalog.delete(PDFName.of('PieceInfo'));
+    // Remove Catalog-level metadata, scripts, embedded files, forms, and piece info
+    cleanDoc.catalog.delete(PDFName.of('AcroForm'));
     cleanDoc.catalog.delete(PDFName.of('Perms'));
+
+    // Graph-wide sweep across EVERY indirect object copied into cleanDoc (XObjects, Fonts, ColorSpaces, Annots)
+    for (const [, obj] of cleanDoc.context.enumerateIndirectObjects()) {
+      if (obj instanceof PDFStream) {
+        sanitizeDict(obj.dict);
+      } else if (obj instanceof PDFDict) {
+        sanitizeDict(obj);
+      }
+    }
 
     // Strip Info dictionary & Trailer ID completely so pdf-lib defaults (Producer/CreationDate) are not written
     cleanDoc.context.trailerInfo.Info = undefined;
@@ -280,7 +404,7 @@ export async function cleanPdfBuffer(bytes: Uint8Array): Promise<CleanOutcome> {
       updateFieldAppearances: false,
     });
 
-    // Self-verify rewritten PDF bytes
+    // Independent fail-closed graph verification across EVERY indirect dict/stream in rewritten PDF
     const checkDoc = await PDFDocument.load(cleanBytes, { updateMetadata: false });
     const remaining: string[] = [];
     if (checkDoc.context.trailerInfo.Info !== undefined) {
@@ -289,19 +413,15 @@ export async function cleanPdfBuffer(bytes: Uint8Array): Promise<CleanOutcome> {
     if (checkDoc.context.trailerInfo.ID !== undefined) {
       remaining.push('Trailer.ID');
     }
-    if (checkDoc.catalog.has(PDFName.of('Metadata'))) {
-      remaining.push('Catalog.Metadata');
-    }
-    if (checkDoc.catalog.has(PDFName.of('OpenAction'))) {
-      remaining.push('Catalog.OpenAction');
-    }
-    if (checkDoc.catalog.has(PDFName.of('Names'))) {
-      remaining.push('Catalog.Names');
-    }
-    for (const p of checkDoc.getPages()) {
-      if (p.node.has(PDFName.of('Thumb'))) {
-        remaining.push('Page.Thumb');
-        break;
+    for (const [, obj] of checkDoc.context.enumerateIndirectObjects()) {
+      const dict = obj instanceof PDFStream ? obj.dict : obj instanceof PDFDict ? obj : null;
+      if (!dict) {
+        continue;
+      }
+      for (const forbidden of ['Metadata', 'PieceInfo', 'AF', 'AA', 'OpenAction', 'Names', 'Thumb', 'JavaScript', 'EmbeddedFiles']) {
+        if (dict.has(PDFName.of(forbidden))) {
+          remaining.push(forbidden);
+        }
       }
     }
 

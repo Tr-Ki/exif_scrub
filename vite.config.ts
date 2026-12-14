@@ -5,6 +5,12 @@ import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 
 const VIRTUAL_TESSDATA: Record<string, string> = {
+  'virtual:ocr-wasm': join(
+    process.cwd(),
+    'node_modules',
+    'tesseract.js-core',
+    'tesseract-core-lstm.wasm',
+  ),
   'virtual:tessdata-vie': join(
     process.cwd(),
     'node_modules',
@@ -65,6 +71,9 @@ function splitManualChunks(id: string): string | undefined {
   }
   if (id.includes('jsqr')) {
     return 'jsqr-lazy';
+  }
+  if (id.includes('virtual:ocr-wasm')) {
+    return 'ocr-lazy-wasm';
   }
   if (id.includes('tesseract.js-core')) {
     return 'ocr-lazy-core';

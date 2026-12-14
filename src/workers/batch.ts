@@ -353,9 +353,19 @@ export class BatchProcessor {
     }
 
     if (!outcome.ok) {
+      if (originalBeforeInspect.embeddedThumbnailBytes) {
+        originalBeforeInspect.embeddedThumbnailBytes.fill(0);
+      }
+      this.urlRegistry.revoke(latest.beforeUrl);
+      this.urlRegistry.revoke(latest.afterUrl);
+      this.urlRegistry.revoke(latest.thumbnailUrl);
       this.items.set(id, {
         ...latest,
         status: 'error',
+        beforeUrl: undefined,
+        afterUrl: undefined,
+        thumbnailUrl: undefined,
+        result: undefined,
         error: { code: outcome.code, detail: outcome.detail },
       });
       this.emit();
@@ -366,6 +376,14 @@ export class BatchProcessor {
     this.urlRegistry.revoke(latest.beforeUrl);
     this.urlRegistry.revoke(latest.afterUrl);
     this.urlRegistry.revoke(latest.thumbnailUrl);
+    if (originalBeforeInspect.embeddedThumbnailBytes) {
+      originalBeforeInspect.embeddedThumbnailBytes.fill(0);
+    }
+
+    const sanitizedBeforeInspect = {
+      ...originalBeforeInspect,
+      embeddedThumbnailBytes: undefined,
+    };
 
     const newAfterBlob = new Blob([new Uint8Array(outcome.data)], { type: outcome.outputMime });
     const newAfterUrl = this.urlRegistry.create(newAfterBlob);
@@ -378,7 +396,7 @@ export class BatchProcessor {
       afterUrl: newAfterUrl,
       result: {
         ...outcome,
-        beforeInspect: originalBeforeInspect,
+        beforeInspect: sanitizedBeforeInspect,
         stripReport: {
           ...outcome.stripReport,
           removedMarkers: Array.from(new Set([...previousRemoved, ...outcome.stripReport.removedMarkers])),
