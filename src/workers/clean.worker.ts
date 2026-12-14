@@ -1,6 +1,6 @@
 import { cleanImageBuffer } from '../core/clean';
 import { createBrowserPixelAdapter } from '../core/orientation';
-import { detectPdfFormat } from '../core/pdf-detect';
+import { detectPdfFormat, isImagePdfPolyglot, POLYGLOT_REJECT_DETAIL } from '../core/pdf-detect';
 import { redactAndCleanImage, type RedactionRegion } from '../core/redact';
 import type { CleanOptions, CleanOutcome } from '../core/types';
 
@@ -40,6 +40,8 @@ self.onmessage = async (event: MessageEvent<WorkerCleanRequest>) => {
   try {
     if (req.action === 'redact') {
       outcome = await redactAndCleanImage(bytes, req.sourceFormat, req.regions, req.options, adapter);
+    } else if (isImagePdfPolyglot(bytes)) {
+      outcome = { ok: false, code: 'UNSUPPORTED_FORMAT', detail: POLYGLOT_REJECT_DETAIL };
     } else if (detectPdfFormat(bytes)) {
       const { cleanPdfBuffer } = await import('../core/pdf');
       outcome = await cleanPdfBuffer(bytes);

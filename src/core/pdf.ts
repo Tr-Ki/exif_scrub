@@ -1,7 +1,7 @@
 import type * as PdfLibModuleType from 'pdf-lib';
 import type { PDFDict as PdfDictType } from 'pdf-lib';
 import { createRandomFilename } from './filename';
-import { detectPdfFormat } from './pdf-detect';
+import { detectPdfFormat, isImagePdfPolyglot, POLYGLOT_REJECT_DETAIL } from './pdf-detect';
 import type { ExposureItem, InspectResult, CleanOutcome } from './types';
 
 export { detectPdfFormat };
@@ -205,6 +205,7 @@ export async function inspectPdfMetadata(bytes: Uint8Array): Promise<PdfInspectR
 const REMOVED_GRAPH_KEYS = [
   'Metadata',
   'PieceInfo',
+  'LastModified',
   'AF',
   'AA',
   'OpenAction',
@@ -216,6 +217,106 @@ const REMOVED_GRAPH_KEYS = [
   'RichMediaSettings',
   'RichMediaContent',
 ] as const;
+
+const FORBIDDEN_RAW_NAME_TOKENS = [
+  '/JavaScript',
+  '/JS',
+  '/Metadata',
+  '/PieceInfo',
+  '/AA',
+  '/OpenAction',
+  '/AF',
+  '/Info',
+] as const;
+
+const STREAM_BYTES = [0x73, 0x74, 0x72, 0x65, 0x61, 0x6d] as const; // stream
+const ENDSTREAM_BYTES = [0x65, 0x6e, 0x64, 0x73, 0x74, 0x72, 0x65, 0x61, 0x6d] as const; // endstream
+
+function matchesAsciiAt(bytes: Uint8Array, offset: number, pattern: readonly number[]): boolean {
+  if (offset < 0 || offset + pattern.length > bytes.length) {
+    return false;
+  }
+  for (let i = 0; i < pattern.length; i++) {
+    if (bytes[offset + i] !== pattern[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isPdfDelimiterOrWhitespace(byte: number): boolean {
+  return (
+    byte <= 0x20 ||
+    byte === 0x28 || // (
+    byte === 0x29 || // )
+    byte === 0x3c || // <
+    byte === 0x3e || // >
+    byte === 0x5b || // [
+    byte === 0x5d || // ]
+    byte === 0x7b || // {
+    byte === 0x7d || // }
+    byte === 0x2f || // /
+    byte === 0x25 // %
+  );
+}
+
+/**
+ * Independent raw-byte PDF verification scanner (deliberately separate from pdf-lib AST traversal):
+ * scans structural regions outside `stream ... endstream` payloads for forbidden metadata/action tokens.
+ */
+export function scanPdfRawBytesOutsideStreams(bytes: Uint8Array): string[] {
+  const found = new Set<string>();
+  const tokenBytesList = FORBIDDEN_RAW_NAME_TOKENS.map((tok) => ({
+    label: tok,
+    bytes: Array.from(tok, (ch) => ch.charCodeAt(0)),
+  }));
+
+  let inStream = false;
+  let i = 0;
+  while (i < bytes.length) {
+    if (inStream) {
+      if (
+        (i === 0 || (bytes[i - 1] ?? 0) <= 0x20) &&
+        matchesAsciiAt(bytes, i, ENDSTREAM_BYTES) &&
+        (i + ENDSTREAM_BYTES.length === bytes.length || (bytes[i + ENDSTREAM_BYTES.length] ?? 0) <= 0x20)
+      ) {
+        inStream = false;
+        i += ENDSTREAM_BYTES.length;
+        continue;
+      }
+      i += 1;
+      continue;
+    }
+
+    const prevByte = i === 0 ? 0x20 : (bytes[i - 1] ?? 0x20);
+    if (
+      (prevByte <= 0x20 || prevByte === 0x3e) &&
+      matchesAsciiAt(bytes, i, STREAM_BYTES)
+    ) {
+      const after = bytes[i + STREAM_BYTES.length];
+      if (after === 0x0a || after === 0x0d) {
+        inStream = true;
+        i += STREAM_BYTES.length + (after === 0x0d && bytes[i + STREAM_BYTES.length + 1] === 0x0a ? 2 : 1);
+        continue;
+      }
+    }
+
+    if (bytes[i] === 0x2f) {
+      for (const tok of tokenBytesList) {
+        if (matchesAsciiAt(bytes, i, tok.bytes)) {
+          const endIdx = i + tok.bytes.length;
+          if (endIdx === bytes.length || isPdfDelimiterOrWhitespace(bytes[endIdx] ?? 0x20)) {
+            found.add(tok.label);
+          }
+        }
+      }
+    }
+
+    i += 1;
+  }
+
+  return Array.from(found);
+}
 
 const DANGEROUS_ACTION_TYPES = new Set([
   'JavaScript',
@@ -237,6 +338,7 @@ const UNSAFE_ANNOT_SUBTYPES = new Set([
 ]);
 
 const PRIVACY_ANNOT_SUBTYPES = new Set([
+  'Link',
   'Text',
   'FreeText',
   'Popup',
@@ -258,7 +360,8 @@ const PRIVACY_ANNOT_SUBTYPES = new Set([
 /**
  * Rewrites a PDF into a brand-new PDFDocument (eliminating incremental update history,
  * Info dictionary, XMP Metadata, JavaScript/OpenAction/EmbeddedFiles, page Thumbnails,
- * and Trailer IDs), then reloads the output to verify zero sensitive structures remain.
+ * and Trailer IDs), recursively strips direct/indirect dicts & arrays, then verifies output
+ * via both structural inspection and an independent raw-byte scanner outside streams.
  */
 export async function cleanPdfBuffer(bytes: Uint8Array): Promise<CleanOutcome> {
   if (bytes.length === 0) {
@@ -271,13 +374,16 @@ export async function cleanPdfBuffer(bytes: Uint8Array): Promise<CleanOutcome> {
       detail: `Kích thước tệp PDF (${Math.round(bytes.length / (1024 * 1024))} MB) vượt giới hạn 100 MB`,
     };
   }
+  if (isImagePdfPolyglot(bytes)) {
+    return { ok: false, code: 'UNSUPPORTED_FORMAT', detail: POLYGLOT_REJECT_DETAIL };
+  }
   if (!detectPdfFormat(bytes)) {
     return { ok: false, code: 'UNSUPPORTED_FORMAT', detail: 'Không tìm thấy chữ ký %PDF- hợp lệ' };
   }
 
   try {
     const pdfLib = await import('pdf-lib');
-    const { PDFArray, PDFDict, PDFDocument, PDFName, PDFStream } = pdfLib;
+    const { PDFArray, PDFDict, PDFDocument, PDFName, PDFRef, PDFStream } = pdfLib;
 
     let srcDoc: Awaited<ReturnType<typeof PDFDocument.load>>;
     try {
@@ -355,10 +461,40 @@ export async function cleanPdfBuffer(bytes: Uint8Array): Promise<CleanOutcome> {
         dict.delete(PDFName.of('Contents'));
         dict.delete(PDFName.of('RC'));
         dict.delete(PDFName.of('M'));
+        dict.delete(PDFName.of('NM'));
         dict.delete(PDFName.of('CreationDate'));
         dict.delete(PDFName.of('Subj'));
         dict.delete(PDFName.of('V'));
         dict.delete(PDFName.of('A'));
+      }
+    };
+
+    const visitedObjects = new Set<unknown>();
+    const sanitizePdfObject = (obj: unknown): void => {
+      if (!obj || typeof obj !== 'object' || visitedObjects.has(obj)) {
+        return;
+      }
+      visitedObjects.add(obj);
+
+      if (obj instanceof PDFRef) {
+        sanitizePdfObject(cleanDoc.context.lookup(obj));
+        return;
+      }
+      if (obj instanceof PDFStream) {
+        sanitizePdfObject(obj.dict);
+        return;
+      }
+      if (obj instanceof PDFDict) {
+        sanitizeDict(obj);
+        for (const [, value] of obj.entries()) {
+          sanitizePdfObject(value);
+        }
+        return;
+      }
+      if (obj instanceof PDFArray) {
+        for (let i = 0; i < obj.size(); i++) {
+          sanitizePdfObject(obj.get(i));
+        }
       }
     };
 
@@ -376,23 +512,21 @@ export async function cleanPdfBuffer(bytes: Uint8Array): Promise<CleanOutcome> {
             annots.remove(i);
             continue;
           }
-          sanitizeDict(annot);
+          sanitizePdfObject(annot);
         }
       }
+      sanitizePdfObject(page.node);
       cleanDoc.addPage(page);
     }
 
     // Remove Catalog-level metadata, scripts, embedded files, forms, and piece info
     cleanDoc.catalog.delete(PDFName.of('AcroForm'));
     cleanDoc.catalog.delete(PDFName.of('Perms'));
+    sanitizePdfObject(cleanDoc.catalog);
 
-    // Graph-wide sweep across EVERY indirect object copied into cleanDoc (XObjects, Fonts, ColorSpaces, Annots)
+    // Recursive sweep across EVERY indirect object copied into cleanDoc and its direct nested dicts/arrays
     for (const [, obj] of cleanDoc.context.enumerateIndirectObjects()) {
-      if (obj instanceof PDFStream) {
-        sanitizeDict(obj.dict);
-      } else if (obj instanceof PDFDict) {
-        sanitizeDict(obj);
-      }
+      sanitizePdfObject(obj);
     }
 
     // Strip Info dictionary & Trailer ID completely so pdf-lib defaults (Producer/CreationDate) are not written
@@ -404,7 +538,9 @@ export async function cleanPdfBuffer(bytes: Uint8Array): Promise<CleanOutcome> {
       updateFieldAppearances: false,
     });
 
-    // Independent fail-closed graph verification across EVERY indirect dict/stream in rewritten PDF
+    // Independent fail-closed verification:
+    // 1) Reload trailer via pdf-lib to confirm Info/ID are absent
+    // 2) Scan raw bytes outside `stream ... endstream` independently of pdf-lib AST
     const checkDoc = await PDFDocument.load(cleanBytes, { updateMetadata: false });
     const remaining: string[] = [];
     if (checkDoc.context.trailerInfo.Info !== undefined) {
@@ -413,16 +549,8 @@ export async function cleanPdfBuffer(bytes: Uint8Array): Promise<CleanOutcome> {
     if (checkDoc.context.trailerInfo.ID !== undefined) {
       remaining.push('Trailer.ID');
     }
-    for (const [, obj] of checkDoc.context.enumerateIndirectObjects()) {
-      const dict = obj instanceof PDFStream ? obj.dict : obj instanceof PDFDict ? obj : null;
-      if (!dict) {
-        continue;
-      }
-      for (const forbidden of ['Metadata', 'PieceInfo', 'AF', 'AA', 'OpenAction', 'Names', 'Thumb', 'JavaScript', 'EmbeddedFiles']) {
-        if (dict.has(PDFName.of(forbidden))) {
-          remaining.push(forbidden);
-        }
-      }
+    for (const rawToken of scanPdfRawBytesOutsideStreams(cleanBytes)) {
+      remaining.push(rawToken);
     }
 
     if (remaining.length > 0) {

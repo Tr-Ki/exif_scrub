@@ -64,6 +64,8 @@ function splitManualChunks(id: string): string | undefined {
     id.includes('preload-helper') ||
     id.includes('src/core/filename.ts') ||
     id.includes('src\\core\\filename.ts') ||
+    id.includes('src/core/format.ts') ||
+    id.includes('src\\core\\format.ts') ||
     id.includes('src/core/pdf-detect.ts') ||
     id.includes('src\\core\\pdf-detect.ts') ||
     id.includes('src/core/limits.ts') ||

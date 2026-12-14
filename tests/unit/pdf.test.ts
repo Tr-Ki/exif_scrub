@@ -1,7 +1,9 @@
 import { PDFDocument, PDFName } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
-import { MAX_FILE_BYTES } from '../../src/core/clean';
-import { cleanPdfBuffer, detectPdfFormat, inspectPdfMetadata } from '../../src/core/pdf';
+import { cleanImageBuffer, MAX_FILE_BYTES } from '../../src/core/clean';
+import { cleanPdfBuffer, detectPdfFormat, inspectPdfMetadata, scanPdfRawBytesOutsideStreams } from '../../src/core/pdf';
+import { isImagePdfPolyglot } from '../../src/core/pdf-detect';
+import { createSyntheticJpeg, createSyntheticPng } from '../fixtures/generate-fixtures';
 import { createEncryptedMarkerPdf, createSyntheticDirtyPdf } from '../fixtures/generate-pdf-fixtures';
 
 describe('PDF metadata scrubber', () => {
@@ -145,6 +147,132 @@ describe('PDF metadata scrubber', () => {
     expect(rBig.ok).toBe(false);
     if (!rBig.ok) {
       expect(rBig.code).toBe('FILE_TOO_LARGE');
+    }
+  });
+
+  it('recursively strips direct/inline sub-dicts, /LastModified, and /Link annotation metadata', async () => {
+    const { PDFArray, PDFDict, PDFString } = await import('pdf-lib');
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([300, 300]);
+
+    // Direct inline sub-dict inside page Resources containing PieceInfo, LastModified, and Metadata
+    const inlineExtGState = doc.context.obj({
+      GS1: doc.context.obj({
+        Type: PDFName.of('ExtGState'),
+        ca: 1,
+        PieceInfo: doc.context.obj({ App: doc.context.obj({ Private: PDFString.of('DirectSecretPiece') }) }),
+        LastModified: PDFString.of('D:20260101000000Z'),
+        Metadata: doc.context.obj({ Subtype: PDFName.of('XML') }),
+      }),
+    });
+    page.node.set(
+      PDFName.of('Resources'),
+      doc.context.obj({ ExtGState: inlineExtGState }),
+    );
+    page.node.set(PDFName.of('LastModified'), PDFString.of('D:20260202000000Z'));
+
+    // Direct inline /Link annotation inside /Annots array
+    const directLinkAnnot = doc.context.obj({
+      Type: PDFName.of('Annot'),
+      Subtype: PDFName.of('Link'),
+      Rect: [20, 20, 120, 50],
+      Contents: PDFString.of('SecretLinkNote'),
+      T: PDFString.of('link.author'),
+      M: PDFString.of('D:20260303000000Z'),
+      NM: PDFString.of('secret-annot-id-123'),
+      LastModified: PDFString.of('D:20260303000000Z'),
+    });
+    page.node.set(PDFName.of('Annots'), doc.context.obj([directLinkAnnot]));
+
+    const dirtyBytes = await doc.save({ useObjectStreams: false });
+    const res = await cleanPdfBuffer(dirtyBytes);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    const rawText = new TextDecoder('latin1').decode(res.data);
+    expect(rawText).not.toContain('DirectSecretPiece');
+    expect(rawText).not.toContain('SecretLinkNote');
+    expect(rawText).not.toContain('link.author');
+    expect(rawText).not.toContain('secret-annot-id-123');
+    expect(rawText).not.toContain('D:20260101000000Z');
+    expect(rawText).not.toContain('D:20260202000000Z');
+    expect(rawText).not.toContain('D:20260303000000Z');
+    expect(rawText).not.toContain('/LastModified');
+    expect(scanPdfRawBytesOutsideStreams(res.data)).toEqual([]);
+
+    const checkDoc = await PDFDocument.load(res.data, { updateMetadata: false });
+    const checkPage = checkDoc.getPage(0);
+    expect(checkPage.node.has(PDFName.of('LastModified'))).toBe(false);
+    const annots = checkPage.node.lookup(PDFName.of('Annots'));
+    expect(annots).toBeInstanceOf(PDFArray);
+    if (annots instanceof PDFArray) {
+      const linkAnnot = annots.lookup(0);
+      expect(linkAnnot).toBeInstanceOf(PDFDict);
+      if (linkAnnot instanceof PDFDict) {
+        expect(linkAnnot.has(PDFName.of('Contents'))).toBe(false);
+        expect(linkAnnot.has(PDFName.of('T'))).toBe(false);
+        expect(linkAnnot.has(PDFName.of('M'))).toBe(false);
+        expect(linkAnnot.has(PDFName.of('NM'))).toBe(false);
+        expect(linkAnnot.has(PDFName.of('LastModified'))).toBe(false);
+      }
+    }
+  });
+
+  it('raw-byte verifier flags forbidden tokens outside streams without false positives inside streams', () => {
+    const enc = new TextEncoder();
+    const cleanWithTextStream = enc.encode(
+      '%PDF-1.4\n1 0 obj\n<< /Length 42 /Information (ok) >>\nstream\n(/JavaScript /JS /Info /Metadata inside text)\nendstream\nendobj\n%%EOF\n',
+    );
+    expect(scanPdfRawBytesOutsideStreams(cleanWithTextStream)).toEqual([]);
+
+    const dirtyOutsideStream = enc.encode(
+      '%PDF-1.4\n1 0 obj\n<< /PieceInfo << >> /AA << >> /OpenAction << >> /JavaScript << >> /JS (x) /Metadata 2 0 R /AF [] >>\nendobj\ntrailer\n<< /Info 3 0 R >>\n%%EOF\n',
+    );
+    const hits = scanPdfRawBytesOutsideStreams(dirtyOutsideStream);
+    expect(hits).toEqual(
+      expect.arrayContaining(['/PieceInfo', '/AA', '/OpenAction', '/JavaScript', '/JS', '/Metadata', '/AF', '/Info']),
+    );
+  });
+
+  it('rejects JPEG+PDF and PNG+PDF polyglot files across both detectPdfFormat and clean pipelines', async () => {
+    const validJpeg = createSyntheticJpeg();
+    const pdfBanner = new TextEncoder().encode('%PDF-1.7\n1 0 obj\n<<>>\nendobj\n');
+    const comLen = pdfBanner.length + 2;
+    const jpegPdfPolyglot = new Uint8Array(validJpeg.length + 2 + comLen);
+    jpegPdfPolyglot.set(validJpeg.subarray(0, 2), 0);
+    jpegPdfPolyglot[2] = 0xff;
+    jpegPdfPolyglot[3] = 0xfe;
+    jpegPdfPolyglot[4] = (comLen >>> 8) & 0xff;
+    jpegPdfPolyglot[5] = comLen & 0xff;
+    jpegPdfPolyglot.set(pdfBanner, 6);
+    jpegPdfPolyglot.set(validJpeg.subarray(2), 6 + pdfBanner.length);
+
+    expect(detectPdfFormat(jpegPdfPolyglot)).toBe(false);
+    expect(isImagePdfPolyglot(jpegPdfPolyglot)).toBe(true);
+
+    const pdfOutcome = await cleanPdfBuffer(jpegPdfPolyglot);
+    expect(pdfOutcome.ok).toBe(false);
+    if (!pdfOutcome.ok) {
+      expect(pdfOutcome.code).toBe('UNSUPPORTED_FORMAT');
+    }
+
+    const imgOutcome = await cleanImageBuffer(jpegPdfPolyglot, { stripIccProfile: true });
+    expect(imgOutcome.ok).toBe(false);
+    if (!imgOutcome.ok) {
+      expect(imgOutcome.code).toBe('UNSUPPORTED_FORMAT');
+    }
+
+    // PNG + %PDF- within first 1024 bytes
+    const validPng = createSyntheticPng();
+    const pngPolyglot = new Uint8Array(Math.max(validPng.length, 64));
+    pngPolyglot.set(validPng, 0);
+    pngPolyglot.set(new TextEncoder().encode('%PDF-1.5'), 33);
+    expect(detectPdfFormat(pngPolyglot)).toBe(false);
+    expect(isImagePdfPolyglot(pngPolyglot)).toBe(true);
+    const pngOutcome = await cleanImageBuffer(pngPolyglot, { stripIccProfile: true });
+    expect(pngOutcome.ok).toBe(false);
+    if (!pngOutcome.ok) {
+      expect(pngOutcome.code).toBe('UNSUPPORTED_FORMAT');
     }
   });
 });

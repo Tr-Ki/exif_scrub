@@ -3,6 +3,7 @@ import { detectImageFormat, formatToExtension, formatToMime } from './format';
 import { convertHeicToJpeg } from './heic';
 import { inspectImageMetadata } from './inspect';
 import { stripJpegMetadata } from './jpeg';
+import { isImagePdfPolyglot, POLYGLOT_REJECT_DETAIL } from './pdf-detect';
 import { LARGE_FILE_WARN_BYTES, MAX_FILE_BYTES } from './limits';
 import { PixelAdapterError } from './orientation';
 import { stripPngMetadata } from './png';
@@ -41,6 +42,14 @@ export async function cleanImageBuffer(
       ok: false,
       code: 'FILE_TOO_LARGE',
       detail: `Kích thước tệp (${Math.round(bytes.length / (1024 * 1024))} MB) vượt giới hạn an toàn 100 MB`,
+    };
+  }
+
+  if (isImagePdfPolyglot(bytes)) {
+    return {
+      ok: false,
+      code: 'UNSUPPORTED_FORMAT',
+      detail: POLYGLOT_REJECT_DETAIL,
     };
   }
 

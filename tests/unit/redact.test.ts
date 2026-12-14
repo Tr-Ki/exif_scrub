@@ -133,4 +133,50 @@ describe('manual pixel redaction (blackout & large-block pixelate)', () => {
     expect(res.randomName).toMatch(/^exif-scrub-[0-9a-f]{24}\.jpg$/);
     expect(await exifr.thumbnail(res.data)).toBeUndefined();
   });
+
+  it('pixelates transparent-background PNG text using alpha-weighted average and forces alpha=255', () => {
+    // 64x64 fully transparent background (0,0,0,0) with opaque red text pixels (255,0,0,255)
+    // and opaque black stroke pixels (0,0,0,255)
+    const rgba = new Uint8ClampedArray(64 * 64 * 4);
+    for (let y = 2; y < 14; y++) {
+      for (let x = 2; x < 14; x++) {
+        const idx = (y * 64 + x) * 4;
+        rgba[idx] = 255;
+        rgba[idx + 1] = 0;
+        rgba[idx + 2] = 0;
+        rgba[idx + 3] = 255;
+      }
+    }
+    for (let y = 20; y < 30; y++) {
+      for (let x = 20; x < 30; x++) {
+        const idx = (y * 64 + x) * 4;
+        rgba[idx] = 0;
+        rgba[idx + 1] = 0;
+        rgba[idx + 2] = 0;
+        rgba[idx + 3] = 255;
+      }
+    }
+
+    applyRedactionsToRgba(rgba, 64, 64, [{ x: 0, y: 0, width: 64, height: 64, mode: 'pixelate' }]);
+
+    // Every pixel in the redacted box MUST have alpha = 255 (no alpha-channel stroke leak)
+    for (let i = 3; i < rgba.length; i += 4) {
+      expect(rgba[i]).toBe(255);
+    }
+
+    // Top-left cell (containing opaque red text on transparent backdrop) must be pure red (255,0,0,255)
+    // under alpha-weighted averaging rather than unweighted RGB dilution
+    const redCellIdx = (4 * 64 + 4) * 4;
+    expect(rgba[redCellIdx]).toBe(255);
+    expect(rgba[redCellIdx + 1]).toBe(0);
+    expect(rgba[redCellIdx + 2]).toBe(0);
+    expect(rgba[redCellIdx + 3]).toBe(255);
+
+    // Cell containing opaque black stroke on transparent backdrop still outputs alpha=255
+    const blackCellIdx = (24 * 64 + 24) * 4;
+    expect(rgba[blackCellIdx]).toBe(0);
+    expect(rgba[blackCellIdx + 1]).toBe(0);
+    expect(rgba[blackCellIdx + 2]).toBe(0);
+    expect(rgba[blackCellIdx + 3]).toBe(255);
+  });
 });

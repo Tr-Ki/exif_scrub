@@ -64,24 +64,24 @@ export function applyRedactionsToRgba(
         let sumR = 0;
         let sumG = 0;
         let sumB = 0;
-        let sumA = 0;
-        let count = 0;
+        let sumWeight = 0;
 
         for (let y = by; y < cellYEnd; y++) {
           for (let x = bx; x < cellXEnd; x++) {
             const idx = (y * width + x) * 4;
-            sumR += rgba[idx] ?? 0;
-            sumG += rgba[idx + 1] ?? 0;
-            sumB += rgba[idx + 2] ?? 0;
-            sumA += rgba[idx + 3] ?? 255;
-            count += 1;
+            const alpha = rgba[idx + 3] ?? 255;
+            const weight = alpha / 255;
+            sumR += (rgba[idx] ?? 0) * weight;
+            sumG += (rgba[idx + 1] ?? 0) * weight;
+            sumB += (rgba[idx + 2] ?? 0) * weight;
+            sumWeight += weight;
           }
         }
 
-        const avgR = Math.round(sumR / count);
-        const avgG = Math.round(sumG / count);
-        const avgB = Math.round(sumB / count);
-        const avgA = Math.round(sumA / count);
+        // Alpha-weighted average + force opaque alpha=255 so transparent PNG shapes/strokes never leak via alpha channel
+        const avgR = sumWeight > 0 ? Math.round(sumR / sumWeight) : 0;
+        const avgG = sumWeight > 0 ? Math.round(sumG / sumWeight) : 0;
+        const avgB = sumWeight > 0 ? Math.round(sumB / sumWeight) : 0;
 
         for (let y = by; y < cellYEnd; y++) {
           for (let x = bx; x < cellXEnd; x++) {
@@ -89,7 +89,7 @@ export function applyRedactionsToRgba(
             rgba[idx] = avgR;
             rgba[idx + 1] = avgG;
             rgba[idx + 2] = avgB;
-            rgba[idx + 3] = avgA;
+            rgba[idx + 3] = 255;
           }
         }
       }
