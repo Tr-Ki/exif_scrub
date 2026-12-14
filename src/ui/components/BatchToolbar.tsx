@@ -1,5 +1,6 @@
 import type { JSX } from 'preact';
 import type { BatchItem } from '../../workers/batch';
+import { ArchiveIcon, TrashIcon } from './Icons';
 
 export interface BatchToolbarProps {
   readonly items: readonly BatchItem[];
@@ -30,14 +31,16 @@ export function BatchToolbar({ items, onDownloadAllZip, onClearAll }: BatchToolb
           disabled={doneCount === 0}
           onClick={onDownloadAllZip}
         >
-          Tải tất cả (.zip) ({doneCount})
+          <ArchiveIcon size={16} />
+          <span>Tải tất cả (.zip) ({doneCount})</span>
         </button>
         <button
           type="button"
           class="btn btn-danger"
           onClick={onClearAll}
         >
-          Xóa tất cả &amp; giải phóng RAM
+          <TrashIcon size={15} />
+          <span>Xóa tất cả &amp; giải phóng RAM</span>
         </button>
       </div>
     </section>

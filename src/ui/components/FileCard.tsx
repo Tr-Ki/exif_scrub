@@ -5,6 +5,7 @@ import type { BatchItem } from '../../workers/batch';
 import { errorMessageVi, formatBytes } from '../i18n/vi';
 import { CompareView } from './CompareView';
 import { ExposureTable } from './ExposureTable';
+import { CheckCircleIcon, DownloadIcon, TrashIcon } from './Icons';
 import { RedactionEditor } from './RedactionEditor';
 
 export interface FileCardProps {
@@ -29,6 +30,7 @@ export function FileCard({ item, onRemove, onApplyRedaction }: FileCardProps): J
             ) : null}
             {item.status === 'done' && item.result ? (
               <span class={item.result.verification.verified ? 'badge badge-verified' : 'badge badge-high'}>
+                {item.result.verification.verified ? <CheckCircleIcon size={13} /> : null}
                 {item.result.verification.summaryVi}
               </span>
             ) : null}
@@ -48,7 +50,8 @@ export function FileCard({ item, onRemove, onApplyRedaction }: FileCardProps): J
                   : `Tải ảnh sạch ${item.result.randomName}`
               }
             >
-              {item.result.outputFormat === 'pdf' ? 'Tải PDF sạch' : 'Tải ảnh sạch'}
+              <DownloadIcon size={15} />
+              <span>{item.result.outputFormat === 'pdf' ? 'Tải PDF sạch' : 'Tải ảnh sạch'}</span>
             </a>
           ) : null}
           <button
@@ -59,7 +62,8 @@ export function FileCard({ item, onRemove, onApplyRedaction }: FileCardProps): J
               onRemove(item.id);
             }}
           >
-            Xóa
+            <TrashIcon size={14} />
+            <span>Xóa</span>
           </button>
         </div>
       </div>

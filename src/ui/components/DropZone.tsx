@@ -1,9 +1,12 @@
 import type { JSX } from 'preact';
 import { useRef, useState } from 'preact/hooks';
+import { EyeOffIcon, LayersIcon, ShieldCheckIcon, UploadCloudIcon, WifiOffIcon } from './Icons';
 
 export interface DropZoneProps {
   readonly onFilesSelected: (files: readonly File[]) => void;
 }
+
+const SUPPORTED_BADGES = ['JPEG', 'PNG', 'WebP', 'HEIC/HEIF', 'PDF'] as const;
 
 export function DropZone({ onFilesSelected }: DropZoneProps): JSX.Element {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -22,6 +25,18 @@ export function DropZone({ onFilesSelected }: DropZoneProps): JSX.Element {
 
   return (
     <section aria-label="Chọn ảnh để làm sạch">
+      <div class="hero-intro">
+        <span class="hero-eyebrow">
+          <WifiOffIcon size={14} />
+          Zero-Network Privacy Vault
+        </span>
+        <h2 class="hero-heading">Làm sạch metadata &amp; che thông tin nhạy cảm ngay trên RAM</h2>
+        <p class="hero-lead">
+          Tất cả xử lý diễn ra trực tiếp trong trình duyệt qua Web Worker &amp; WASM cục bộ, không tải lên máy chủ và
+          tự hủy dữ liệu ngay khi đóng tab.
+        </p>
+      </div>
+
       <div
         role="button"
         tabIndex={0}
@@ -47,11 +62,21 @@ export function DropZone({ onFilesSelected }: DropZoneProps): JSX.Element {
           handleFileList(e.dataTransfer?.files ?? null);
         }}
       >
+        <div class="dropzone-emblem" aria-hidden="true">
+          <UploadCloudIcon size={28} />
+        </div>
         <p class="dropzone-title">Kéo thả ảnh hoặc PDF vào đây, hoặc bấm để chọn nhiều tệp</p>
         <p class="dropzone-meta">
-          Hỗ trợ JPEG, PNG, WebP, HEIC/HEIF và PDF · Xử lý tệp lớn 20MB+ trong Web Worker (giới hạn an toàn 100MB/tệp) ·
-          Tên tệp tải về được tạo ngẫu nhiên để không lộ tên gốc.
+          Xử lý tệp lớn 20MB+ mượt mà trong Web Worker (giới hạn an toàn 100MB/tệp) · Tên tệp tải về được sinh ngẫu
+          nhiên để không lộ tên gốc.
         </p>
+        <div class="format-pills" aria-hidden="true">
+          {SUPPORTED_BADGES.map((fmt) => (
+            <span key={fmt} class="format-pill">
+              {fmt}
+            </span>
+          ))}
+        </div>
         <span class="btn btn-primary" aria-hidden="true">
           Chọn tệp từ thiết bị
         </span>
@@ -71,10 +96,53 @@ export function DropZone({ onFilesSelected }: DropZoneProps): JSX.Element {
         }}
       />
 
+      <div class="trust-grid">
+        <article class="trust-card">
+          <div class="trust-card-icon" aria-hidden="true">
+            <LayersIcon size={18} />
+          </div>
+          <div>
+            <h3 class="trust-card-title">Lọc danh sách trắng không giảm nét</h3>
+            <p class="trust-card-desc">
+              Xóa EXIF, XMP, IPTC, C2PA, thumbnail nhúng &amp; dữ liệu sau EOI ở cấp byte cho JPEG/PNG/WebP, viết lại
+              tài liệu sạch cho PDF.
+            </p>
+          </div>
+        </article>
+
+        <article class="trust-card">
+          <div class="trust-card-icon" aria-hidden="true">
+            <EyeOffIcon size={18} />
+          </div>
+          <div>
+            <h3 class="trust-card-title">Che phủ điểm ảnh không thể khôi phục</h3>
+            <p class="trust-card-desc">
+              Dùng Phủ đen đặc hoặc Pixelate khối lớn (từ chối blur), kèm quét QR &amp; OCR cục bộ{' '}
+              <code>vie+eng</code> để bạn tự xác nhận từng vùng.
+            </p>
+          </div>
+        </article>
+
+        <article class="trust-card">
+          <div class="trust-card-icon" aria-hidden="true">
+            <ShieldCheckIcon size={18} />
+          </div>
+          <div>
+            <h3 class="trust-card-title">Tái kiểm định Fail-Closed</h3>
+            <p class="trust-card-desc">
+              Mỗi tệp xuất ra đều được đọc kiểm tra lại tự động; khóa chặt CSP{' '}
+              <code>connect-src &apos;none&apos;</code> chặn mọi request gửi dữ liệu ra ngoài.
+            </p>
+          </div>
+        </article>
+      </div>
+
       <div class="security-banner" role="note">
-        <strong>Cam kết không lưu trữ:</strong> Ảnh chỉ nằm tạm trong RAM của tab này và không bao giờ
-        được ghi vào bộ nhớ bền vững của trình duyệt. Mọi bản xem trước tạm thời được giải phóng ngay khi
-        bạn xóa hoặc đóng trang.
+        <ShieldCheckIcon size={18} />
+        <div>
+          <strong>Cam kết không lưu trữ:</strong> Ảnh chỉ nằm tạm trong RAM của tab này và không bao giờ được ghi vào
+          bộ nhớ bền vững của trình duyệt. Mọi bản xem trước tạm thời được giải phóng ngay khi bạn xóa hoặc đóng trang.
+        </div>
       </div>
     </section>
   );

@@ -4,6 +4,7 @@ import { OCR_MODEL_DOWNLOAD_NOTICE_VI, runLocalOcrSuggestions } from '../../core
 import type { SensitiveSuggestion } from '../../core/pii-patterns';
 import { detectQrAndBarcodes } from '../../core/qr-detect';
 import type { RedactionRegion } from '../../core/redact';
+import { QrCodeIcon, RedoIcon, ScanTextIcon, ShieldCheckIcon, UndoIcon } from './Icons';
 
 export interface RedactionEditorProps {
   readonly afterUrl: string;
@@ -432,7 +433,8 @@ export function RedactionEditor({ afterUrl, filename, onApplyRedaction }: Redact
               void handleDetectQr();
             }}
           >
-            {detectStatus.busy === 'qr' ? 'Đang quét QR…' : 'Quét QR / mã vạch (cục bộ)'}
+            <QrCodeIcon size={15} />
+            <span>{detectStatus.busy === 'qr' ? 'Đang quét QR…' : 'Quét QR / mã vạch (cục bộ)'}</span>
           </button>
           <button
             type="button"
@@ -442,7 +444,8 @@ export function RedactionEditor({ afterUrl, filename, onApplyRedaction }: Redact
               void handleDetectOcr();
             }}
           >
-            {detectStatus.busy === 'ocr' ? 'Đang chạy OCR cục bộ…' : 'Quét chữ nhạy cảm OCR (vie+eng · ~5.7 MB)'}
+            <ScanTextIcon size={15} />
+            <span>{detectStatus.busy === 'ocr' ? 'Đang chạy OCR cục bộ…' : 'Quét chữ nhạy cảm OCR (vie+eng · ~5.7 MB)'}</span>
           </button>
           <button type="button" class="btn btn-sm" onClick={addKeyboardPresetRegion}>
             + Thêm khung bằng bàn phím
@@ -457,7 +460,8 @@ export function RedactionEditor({ afterUrl, filename, onApplyRedaction }: Redact
               }
             }}
           >
-            Hoàn tác
+            <UndoIcon size={15} />
+            <span>Hoàn tác</span>
           </button>
           <button
             type="button"
@@ -469,7 +473,8 @@ export function RedactionEditor({ afterUrl, filename, onApplyRedaction }: Redact
               }
             }}
           >
-            Làm lại
+            <RedoIcon size={15} />
+            <span>Làm lại</span>
           </button>
           <button
             type="button"
@@ -477,7 +482,8 @@ export function RedactionEditor({ afterUrl, filename, onApplyRedaction }: Redact
             disabled={current.regions.length === 0}
             onClick={handleApply}
           >
-            Áp dụng che &amp; tạo ảnh sạch ({current.regions.length})
+            <ShieldCheckIcon size={15} />
+            <span>Áp dụng che &amp; tạo ảnh sạch ({current.regions.length})</span>
           </button>
         </div>
       </div>
