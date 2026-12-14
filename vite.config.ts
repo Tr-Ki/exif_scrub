@@ -1,9 +1,87 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import preact from '@preact/preset-vite';
+import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
+
+const VIRTUAL_TESSDATA: Record<string, string> = {
+  'virtual:tessdata-vie': join(
+    process.cwd(),
+    'node_modules',
+    '@tesseract.js-data',
+    'vie',
+    '4.0.0_best_int',
+    'vie.traineddata.gz',
+  ),
+  'virtual:tessdata-eng': join(
+    process.cwd(),
+    'node_modules',
+    '@tesseract.js-data',
+    'eng',
+    '4.0.0_best_int',
+    'eng.traineddata.gz',
+  ),
+};
+
+function localTessdataPlugin(): Plugin {
+  return {
+    name: 'exif-scrub-local-tessdata',
+    resolveId(id) {
+      if (id in VIRTUAL_TESSDATA) {
+        return `\0${id}`;
+      }
+      return null;
+    },
+    load(id) {
+      const cleanId = id.startsWith('\0') ? id.slice(1) : id;
+      const filePath = VIRTUAL_TESSDATA[cleanId];
+      if (!filePath) {
+        return null;
+      }
+      const b64 = readFileSync(filePath).toString('base64');
+      return `const B64 = ${JSON.stringify(b64)};
+export default function getCompressedTrainedData() {
+  const bin = atob(B64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}`;
+    },
+  };
+}
+
+function splitManualChunks(id: string): string | undefined {
+  if (id.includes('libheif-js')) {
+    return 'heic-wasm';
+  }
+  if (
+    id.includes('pdf-lib') ||
+    id.includes('@pdf-lib') ||
+    id.includes('pako') ||
+    id.includes('src/core/pdf.ts') ||
+    id.includes('src\\core\\pdf.ts')
+  ) {
+    return 'pdf-lazy';
+  }
+  if (id.includes('jsqr')) {
+    return 'jsqr-lazy';
+  }
+  if (id.includes('tesseract.js-core')) {
+    return 'ocr-lazy-core';
+  }
+  if (id.includes('virtual:tessdata-vie')) {
+    return 'ocr-lazy-vie';
+  }
+  if (id.includes('virtual:tessdata-eng')) {
+    return 'ocr-lazy-eng';
+  }
+  return undefined;
+}
 
 export default defineConfig({
   plugins: [
     preact(),
+    localTessdataPlugin(),
     {
       name: 'exif-scrub-dev-csp-relax',
       transformIndexHtml(html, ctx) {
@@ -21,23 +99,10 @@ export default defineConfig({
   ],
   worker: {
     format: 'es',
+    plugins: () => [localTessdataPlugin()],
     rollupOptions: {
       output: {
-        manualChunks(id) {
-          if (id.includes('libheif-js')) {
-            return 'heic-wasm';
-          }
-          if (
-            id.includes('pdf-lib') ||
-            id.includes('@pdf-lib') ||
-            id.includes('pako') ||
-            id.includes('src/core/pdf.ts') ||
-            id.includes('src\\core\\pdf.ts')
-          ) {
-            return 'pdf-lazy';
-          }
-          return undefined;
-        },
+        manualChunks: splitManualChunks,
       },
     },
   },
@@ -46,21 +111,7 @@ export default defineConfig({
     sourcemap: false,
     rollupOptions: {
       output: {
-        manualChunks(id) {
-          if (id.includes('libheif-js')) {
-            return 'heic-wasm';
-          }
-          if (
-            id.includes('pdf-lib') ||
-            id.includes('@pdf-lib') ||
-            id.includes('pako') ||
-            id.includes('src/core/pdf.ts') ||
-            id.includes('src\\core\\pdf.ts')
-          ) {
-            return 'pdf-lazy';
-          }
-          return undefined;
-        },
+        manualChunks: splitManualChunks,
       },
     },
   },

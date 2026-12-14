@@ -20,8 +20,17 @@ for (const file of files) {
   if (!file.endsWith('.js') && !file.endsWith('.css')) {
     continue;
   }
-  // Exclude lazy-loaded WASM/HEIC/PDF chunks loaded only on demand via dynamic import()
-  if (file.includes('heic-wasm') || file.includes('wasm-bundle') || file.includes('pdf-lazy')) {
+  // Exclude lazy-loaded WASM/HEIC/PDF/QR/OCR chunks loaded only on demand via dynamic import() or lazy Worker
+  if (
+    file.includes('heic-wasm') ||
+    file.includes('wasm-bundle') ||
+    file.includes('pdf-lazy') ||
+    file.includes('jsqr-lazy') ||
+    file.includes('ocr-lazy') ||
+    file.includes('ocr.worker') ||
+    file.includes('pii-patterns') ||
+    file.includes('tesseract-core')
+  ) {
     const rawSize = statSync(join(ASSETS_DIR, file)).size;
     breakdown.push({ file, gzipBytes: gzipSync(readFileSync(join(ASSETS_DIR, file))).length, rawBytes: rawSize, lazy: true });
     continue;

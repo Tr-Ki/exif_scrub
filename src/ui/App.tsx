@@ -112,7 +112,7 @@ export function App(): JSX.Element {
       </main>
 
       <footer class="app-footer">
-        ExifScrub (Giai đoạn 1) · Xử lý ảnh 100% cục bộ không máy chủ · Mã nguồn mở MIT
+        ExifScrub (Giai đoạn 2) · Xử lý tệp 100% cục bộ không máy chủ · Mã nguồn mở MIT
       </footer>
     </div>
   );

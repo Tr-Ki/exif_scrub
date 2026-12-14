@@ -535,6 +535,19 @@ body {
   border-color: var(--accent-primary);
 }
 
+.redact-suggestions-box {
+  margin-top: 0.75rem;
+  margin-bottom: 0.75rem;
+  padding: 0.75rem;
+  border: 1px dashed var(--risk-med-border);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+
+.redact-suggestion-item {
+  border-color: var(--risk-med-border);
+}
+
 @media (max-width: 640px) {
   .app-shell {
     padding: 0.75rem 0.65rem 2rem;

@@ -1,5 +1,8 @@
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { OCR_MODEL_DOWNLOAD_NOTICE_VI, runLocalOcrSuggestions } from '../../core/ocr';
+import type { SensitiveSuggestion } from '../../core/pii-patterns';
+import { detectQrAndBarcodes } from '../../core/qr-detect';
 import type { RedactionRegion } from '../../core/redact';
 
 export interface RedactionEditorProps {
@@ -25,6 +28,12 @@ export function RedactionEditor({ afterUrl, filename, onApplyRedaction }: Redact
   const [history, setHistory] = useState<readonly EditorState[]>([{ regions: [], selectedIndex: null }]);
   const [historyIdx, setHistoryIdx] = useState(0);
   const [draftBox, setDraftBox] = useState<RedactionRegion | null>(null);
+  const [suggestions, setSuggestions] = useState<readonly SensitiveSuggestion[]>([]);
+  const [detectStatus, setDetectStatus] = useState<{
+    readonly busy: 'qr' | 'ocr' | null;
+    readonly message: string | null;
+    readonly error: string | null;
+  }>({ busy: null, message: null, error: null });
 
   const current = history[historyIdx] ?? { regions: [], selectedIndex: null };
   const canUndo = historyIdx > 0;
@@ -78,6 +87,16 @@ export function RedactionEditor({ afterUrl, filename, onApplyRedaction }: Redact
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0);
 
+    // Draw pending auto-detected suggestions (dashed amber outline, never applied automatically)
+    for (const s of suggestions) {
+      ctx.save();
+      ctx.lineWidth = Math.max(2, Math.round(Math.max(imageSize.w, imageSize.h) / 300));
+      ctx.strokeStyle = '#d97706';
+      ctx.setLineDash([8, 5]);
+      ctx.strokeRect(s.x, s.y, s.width, s.height);
+      ctx.restore();
+    }
+
     const allBoxes = draftBox ? [...current.regions, draftBox] : current.regions;
     allBoxes.forEach((box, idx) => {
       const isDraft = draftBox !== null && idx === allBoxes.length - 1;
@@ -97,7 +116,104 @@ export function RedactionEditor({ afterUrl, filename, onApplyRedaction }: Redact
       ctx.strokeRect(box.x, box.y, box.width, box.height);
       ctx.setLineDash([]);
     });
-  }, [imageSize, current.regions, current.selectedIndex, draftBox]);
+  }, [imageSize, current.regions, current.selectedIndex, draftBox, suggestions]);
+
+  const extractCleanRgbaSnapshot = (): { data: Uint8ClampedArray; width: number; height: number } | null => {
+    const img = imgRef.current;
+    if (!img || imageSize.w === 0 || imageSize.h === 0) {
+      return null;
+    }
+    const probeCanvas = document.createElement('canvas');
+    probeCanvas.width = imageSize.w;
+    probeCanvas.height = imageSize.h;
+    try {
+      const ctx = probeCanvas.getContext('2d');
+      if (!ctx) {
+        return null;
+      }
+      ctx.drawImage(img, 0, 0);
+      const imageData = ctx.getImageData(0, 0, imageSize.w, imageSize.h);
+      return { data: imageData.data, width: imageData.width, height: imageData.height };
+    } finally {
+      probeCanvas.width = 0;
+      probeCanvas.height = 0;
+    }
+  };
+
+  const handleDetectQr = async () => {
+    const snap = extractCleanRgbaSnapshot();
+    if (!snap) {
+      return;
+    }
+    setDetectStatus({ busy: 'qr', message: 'Đang quét mã QR / mã vạch cục bộ…', error: null });
+    try {
+      const found = await detectQrAndBarcodes(snap, imgRef.current as unknown as ImageBitmap);
+      setSuggestions((prev) => {
+        const nonQr = prev.filter((item) => item.kind !== 'qr-barcode');
+        return [...nonQr, ...found];
+      });
+      setDetectStatus({
+        busy: null,
+        message:
+          found.length > 0
+            ? `Tìm thấy ${found.length} mã QR/mã vạch. Hãy bấm "Xác nhận che" cho từng vùng bạn muốn che.`
+            : 'Không phát hiện mã QR hoặc mã vạch rõ nét trong ảnh này.',
+        error: null,
+      });
+    } catch {
+      setDetectStatus({ busy: null, message: null, error: 'Không thể chạy trình quét QR cục bộ.' });
+    }
+  };
+
+  const handleDetectOcr = async () => {
+    const snap = extractCleanRgbaSnapshot();
+    if (!snap) {
+      return;
+    }
+    setDetectStatus({
+      busy: 'ocr',
+      message: 'Đang nạp mô hình OCR cục bộ (vie+eng) và nhận diện chuỗi nhạy cảm…',
+      error: null,
+    });
+    try {
+      const found = await runLocalOcrSuggestions(snap);
+      setSuggestions((prev) => {
+        const qrOnly = prev.filter((item) => item.kind === 'qr-barcode');
+        return [...qrOnly, ...found];
+      });
+      setDetectStatus({
+        busy: null,
+        message:
+          found.length > 0
+            ? `OCR gợi ý ${found.length} vùng nghi chứa SĐT/email/CCCD/biển số/STK. Kiểm tra và bấm "Xác nhận che" từng vùng.`
+            : 'Không nhận diện được chuỗi SĐT/email/CCCD/biển số/STK nào vượt ngưỡng.',
+        error: null,
+      });
+    } catch (err) {
+      setDetectStatus({
+        busy: null,
+        message: null,
+        error: err instanceof Error ? err.message : 'Lỗi khi chạy OCR cục bộ.',
+      });
+    }
+  };
+
+  const confirmSuggestion = (suggestion: SensitiveSuggestion) => {
+    const nextRegion: RedactionRegion = {
+      x: suggestion.x,
+      y: suggestion.y,
+      width: suggestion.width,
+      height: suggestion.height,
+      mode,
+    };
+    const next = [...current.regions, nextRegion];
+    pushState(next, next.length - 1);
+    setSuggestions((prev) => prev.filter((item) => item.id !== suggestion.id));
+  };
+
+  const dismissSuggestion = (suggestionId: string) => {
+    setSuggestions((prev) => prev.filter((item) => item.id !== suggestionId));
+  };
 
   const toImageCoords = (clientX: number, clientY: number): { x: number; y: number } => {
     const canvas = canvasRef.current;
@@ -283,6 +399,26 @@ export function RedactionEditor({ afterUrl, filename, onApplyRedaction }: Redact
         </div>
 
         <div class="redact-controls-group">
+          <button
+            type="button"
+            class="btn btn-sm"
+            disabled={detectStatus.busy !== null || imageSize.w === 0}
+            onClick={() => {
+              void handleDetectQr();
+            }}
+          >
+            {detectStatus.busy === 'qr' ? 'Đang quét QR…' : 'Quét QR / mã vạch (cục bộ)'}
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm"
+            disabled={detectStatus.busy !== null || imageSize.w === 0}
+            onClick={() => {
+              void handleDetectOcr();
+            }}
+          >
+            {detectStatus.busy === 'ocr' ? 'Đang chạy OCR cục bộ…' : 'Quét chữ nhạy cảm OCR (vie+eng · ~5.7 MB)'}
+          </button>
           <button type="button" class="btn btn-sm" onClick={addKeyboardPresetRegion}>
             + Thêm khung bằng bàn phím
           </button>
@@ -320,6 +456,60 @@ export function RedactionEditor({ afterUrl, filename, onApplyRedaction }: Redact
           </button>
         </div>
       </div>
+
+      <div class="notice-box" role="note">
+        <strong>Lưu ý gợi ý tự động:</strong> {OCR_MODEL_DOWNLOAD_NOTICE_VI}. Công cụ <strong>chỉ gợi ý khung</strong> — bạn phải tự bấm <em>Xác nhận che</em> từng vùng trước khi áp dụng.
+      </div>
+
+      {detectStatus.message ? (
+        <div class="notice-box" role="status">
+          {detectStatus.message}
+        </div>
+      ) : null}
+
+      {detectStatus.error ? (
+        <div class="notice-box notice-error" role="alert">
+          {detectStatus.error}
+        </div>
+      ) : null}
+
+      {suggestions.length > 0 ? (
+        <div class="redact-suggestions-box">
+          <h4 class="compare-pane-title">Gợi ý vùng nhạy cảm ({suggestions.length}) — Cần xác nhận từng vùng</h4>
+          <ul class="redact-region-list" aria-label="Danh sách gợi ý vùng nhạy cảm">
+            {suggestions.map((s) => (
+              <li key={s.id} class="redact-region-item redact-suggestion-item">
+                <span>
+                  <strong>{s.labelVi}</strong> · <span class="mono-value">{s.maskedPreview}</span> ·{' '}
+                  <span class="mono-value">
+                    ({s.x}, {s.y}) {s.width}×{s.height}px
+                  </span>
+                </span>
+                <div class="redact-controls-group">
+                  <button
+                    type="button"
+                    class="btn btn-primary btn-sm"
+                    onClick={() => {
+                      confirmSuggestion(s);
+                    }}
+                  >
+                    Xác nhận che
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-sm"
+                    onClick={() => {
+                      dismissSuggestion(s.id);
+                    }}
+                  >
+                    Bỏ qua
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       <div class="redact-canvas-wrap">
         <canvas

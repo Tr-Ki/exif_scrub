@@ -2,7 +2,7 @@
 
 Công cụ web tĩnh chạy **100% trên trình duyệt** giúp người dùng Việt Nam kiểm tra dữ liệu ẩn, bảo vệ quyền riêng tư và xóa sạch metadata (GPS, model thiết bị, số serial, thời gian chụp, XMP, IPTC, C2PA/JUMBF, thumbnail nhúng, dữ liệu nối đuôi) khỏi ảnh trước khi đăng lên mạng xã hội.
 
-> **Trạng thái:** Hoàn thành **Giai đoạn 1 (Cốt lõi + Rà soát bảo mật Allowlist)** — toàn bộ unit tests, độ phủ code, kiểm chứng độc lập `exiftool-vendored`, Playwright E2E Network/A11y/20MB+ Perf đều pass.
+> **Trạng thái:** Hoàn thành **Giai đoạn 1 & Giai đoạn 2** (Che vùng thủ công + Làm sạch PDF + Gợi ý QR/OCR cục bộ `vie+eng`) — toàn bộ unit tests, độ phủ code, `exiftool-vendored`, bundle budget, Playwright E2E Network/A11y/Redaction/PDF/OCR đều pass.
 
 ---
 
@@ -14,6 +14,12 @@ Công cụ web tĩnh chạy **100% trên trình duyệt** giúp người dùng V
 - **Làm sạch theo cơ chế Danh sách trắng (Allowlist) thất bại đóng (Fail-Closed):** Chỉ giữ lại các segment/chunk thiết yếu để giải mã điểm ảnh & màu sắc, loại bỏ toàn bộ phần còn lại kể cả `APP3–APP12`, `APP11` (JUMBF/C2PA), `APP15`, thumbnail JFIF, chunk PNG/WebP lạ, sub-chunk ẩn trong frame `ANMF`, và mọi byte nối đuôi sau `EOI`/`IEND`/RIFF.
 - **So sánh Trước / Sau & Tái xác minh:** Hiển thị đối chiếu dung lượng, tên file ngẫu nhiên `exif-scrub-<24hex>.<ext>` (`crypto.getRandomValues`), danh sách thành phần đã xóa, và huy hiệu xác minh độc lập `"Đã xác minh: 0 trường GPS, 0 trường thiết bị, 0 thumbnail nhúng"`. Nếu tái xác minh thất bại, ExifScrub từ chối trả file bẩn (`VERIFICATION_FAILED`).
 - **Tải đơn hoặc tải ZIP cục bộ:** Đóng gói `.zip` phía client (`exif-scrub-batch-<24hex>.zip`) bằng `fflate` (chế độ Store không nén lại ảnh).
+- **Che vùng nhạy cảm thủ công (Pixel-first):** Kéo chuột, chạm trên điện thoại hoặc điều khiển bằng bàn phím để chọn vùng cần che; chỉ dùng **Phủ đen đặc (`#000000`)** hoặc **Pixelate khối lớn (`>= 16px`)** (không dùng làm mờ Gauss vì có thể bị đảo ngược một phần). Khi bấm áp dụng, ảnh mới được tạo lại hoàn toàn từ pixel đã che, chạy lại bộ lọc allowlist để xóa mọi metadata + thumbnail EXIF, và thu hồi ngay các bản xem trước chưa che khỏi RAM.
+- **Gợi ý QR/mã vạch & OCR `vie+eng` cục bộ (Chỉ gợi ý, không tự che):** Quét QR/mã vạch qua `BarcodeDetector` (nếu trình duyệt hỗ trợ) kèm fallback `jsQR` cục bộ; OCR chạy bằng `tesseract.js-core` + dữ liệu `vie+eng` đóng gói cục bộ dạng **lazy chunk (~5.7 MB gzip)** trong Worker riêng dưới CSP `connect-src 'none'` (tuyệt đối không `fetch` CDN, không ghi log/storage văn bản OCR). Hệ thống gợi ý SĐT VN, email, CCCD 12 số, biển số xe VN và STK ngân hàng để **người dùng xác nhận từng vùng**.
+- **Lưu ý tỉ lệ nhận diện nhầm / bỏ sót (OCR heuristic):**
+  - *SĐT VN:* Cho phép dấu `.`/`-`/khoảng trắng; có thể sót nếu ảnh mờ khiến OCR đọc nhầm `0`/`O`.
+  - *CCCD 12 số:* Kiểm tra mã tỉnh hợp lệ (`001`–`096`); có thể báo nhầm mã đơn/vận đơn dài 12 chữ số bắt đầu bằng `001`–`096`.
+  - *STK ngân hàng:* Chỉ gợi ý số dài 8–16 chữ số nằm cạnh từ khóa ngữ cảnh (`STK`, `TK`, `tài khoản`, tên ngân hàng) để giảm báo nhầm giá tiền/ngày tháng.
 - **Trải nghiệm & Tiếp cận:** Hỗ trợ Dark Mode / Light Mode, giao diện responsive di động, đạt **0 lỗi critical/serious WCAG 2.2 AA** (kiểm tra bằng `@axe-core/playwright`).
 
 ---
@@ -79,8 +85,8 @@ npm run check:full
 
 ## Mô hình mối đe dọa tóm tắt & Hạn chế đã biết
 
-- **ExifScrub bảo vệ chống lại:** Rò rỉ tọa độ GPS, model/serial máy ảnh, thời gian chụp, phần mềm chỉnh sửa, tên tác giả, manifest C2PA/JUMBF, dữ liệu nối sau `EOI`/`IEND`/RIFF (như gain map / ảnh phụ MPF), **thumbnail nhúng trong EXIF hoặc JFIF**, rò rỉ tên file gốc, và rủi ro máy chủ lưu trữ ảnh (mọi bước chạy cục bộ với CSP `connect-src 'none'`).
-- **ExifScrub KHÔNG bảo vệ chống lại (ở Giai đoạn 1):** Thông tin nhạy cảm nằm **ngay trên điểm ảnh** (khuôn mặt, số điện thoại, CCCD, biển số xe, mã QR, bối cảnh qua cửa sổ, tên cửa hàng — sẽ có công cụ che thủ công + gợi ý OCR cục bộ ở **Giai đoạn 2**), watermark ẩn do nền tảng mạng xã hội chèn sau khi đăng, hoặc nhận diện bối cảnh bằng AI OSINT.
+- **ExifScrub bảo vệ chống lại:** Rò rỉ tọa độ GPS, model/serial máy ảnh, thời gian chụp, phần mềm chỉnh sửa, tên tác giả, manifest C2PA/JUMBF, dữ liệu nối sau `EOI`/`IEND`/RIFF (như gain map / ảnh phụ MPF), **thumbnail nhúng trong EXIF hoặc JFIF**, metadata/script/incremental updates trong PDF, dữ liệu QR/text nhạy cảm đã được người dùng che phủ, rò rỉ tên file gốc, và rủi ro máy chủ lưu trữ tệp (mọi bước chạy cục bộ với CSP `connect-src 'none'`).
+- **ExifScrub KHÔNG bảo vệ chống lại:** Khuôn mặt, bối cảnh nhìn qua cửa sổ, tên cửa hàng, hình ảnh/văn bản nằm **bên trong nội dung trang PDF**, thông tin nhạy cảm trên ảnh mà người dùng chưa che hoặc OCR bỏ sót do nghiêng/mờ, watermark ẩn do nền tảng mạng xã hội chèn sau khi đăng, hoặc nhận diện bối cảnh bằng AI OSINT.
 - **Hạn chế đã biết (cần lưu ý trung thực):**
   1. **Tệp HEIC thực tế từ iPhone chưa được kiểm chứng E2E trên trình duyệt:** Luồng giải mã `libheif-js` WASM hiện mới được kiểm thử ở mức unit test với mock `HeifDecoder` / khung RGBA và kiểm tra lỗi file hỏng, chưa chạy kiểm thử E2E với tệp `.heic` thật chụp từ iOS 17/18.
   2. **Kiểm chứng đa trình duyệt (Firefox / Safari):** Bộ kiểm thử Playwright E2E hiện mới chạy trên Chromium Desktop; chưa chạy kiểm chứng thực tế trên Firefox và Safari (đặc biệt hành vi `OffscreenCanvas` 2D trong Web Worker trên Safari cũ, dù đã có cơ chế fallback về luồng chính).
