@@ -1,3 +1,4 @@
+import { isKnownStandardIccProfile } from './icc';
 import type { LosslessStripResult } from './jpeg';
 import type { CleanOptions } from './types';
 
@@ -178,7 +179,7 @@ export function stripWebpMetadata(bytes: Uint8Array, options: CleanOptions): Los
       if (!sawVp8x) {
         return { ok: false, reason: 'WebP ICCP chunk missing leading VP8X' };
       }
-      if (!options.stripIccProfile && size > 0) {
+      if (!options.stripIccProfile && size > 0 && isKnownStandardIccProfile(payload)) {
         keptIccProfile = true;
         keptChunks.push(makeEvenRiffChunk('ICCP', payload));
       } else {

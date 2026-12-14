@@ -1,3 +1,4 @@
+import { isKnownStandardIccProfile } from './icc';
 import type { CleanOptions } from './types';
 
 export type LosslessStripResult =
@@ -98,6 +99,19 @@ function isValidIccSegment(payload: Uint8Array): boolean {
     return false;
   }
   return true;
+}
+
+function isStandardSingleChunkIcc(payload: Uint8Array): boolean {
+  if (!isValidIccSegment(payload)) {
+    return false;
+  }
+  const seq = payload[12] ?? 0;
+  const total = payload[13] ?? 0;
+  // Multi-chunk ICC profiles cannot be validated per-chunk alone; require single-chunk standard sRGB / Display P3
+  if (total !== 1 || seq !== 1) {
+    return false;
+  }
+  return isKnownStandardIccProfile(payload.subarray(14));
 }
 
 function classifyDroppedMarker(marker: number, payload: Uint8Array): string {
@@ -307,10 +321,14 @@ export function stripJpegMetadata(bytes: Uint8Array, options: CleanOptions): Los
       continue;
     }
 
-    // Conditional APP2 ICC_PROFILE\0 allowlist (only when user opts to keep ICC)
+    // Conditional APP2 ICC_PROFILE\0 allowlist (only standard sRGB/Display P3 when user opts to keep ICC)
     if (marker === 0xe2 && !options.stripIccProfile && isValidIccSegment(payload)) {
-      keptIccProfile = true;
-      kept.push(bytes.subarray(markerStart, segEnd));
+      if (isStandardSingleChunkIcc(payload)) {
+        keptIccProfile = true;
+        kept.push(bytes.subarray(markerStart, segEnd));
+      } else {
+        removedMarkers.add('APP2 (ICC custom/non-standard)');
+      }
       offset = segEnd;
       continue;
     }

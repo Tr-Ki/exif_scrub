@@ -1,3 +1,4 @@
+import { isKnownStandardPngIccp } from './icc';
 import type { LosslessStripResult } from './jpeg';
 import type { CleanOptions } from './types';
 
@@ -193,8 +194,10 @@ export function stripPngMetadata(bytes: Uint8Array, options: CleanOptions): Loss
       if (expectedCrc !== actualCrc) {
         return { ok: false, reason: 'Invalid CRC in PNG chunk iCCP' };
       }
-      keepChunk = true;
-      keptIccProfile = true;
+      if (isKnownStandardPngIccp(payload)) {
+        keepChunk = true;
+        keptIccProfile = true;
+      }
     } else if (isCritical) {
       // Unknown critical chunk (e.g. Apple CgBI) cannot be safely dropped without corrupting pixels
       return { ok: false, reason: `Unsupported critical PNG chunk ${type}` };

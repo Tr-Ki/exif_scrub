@@ -3,7 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { scanBinaryMetadataMarkers } from '../../src/core/inspect';
 import { stripJpegMetadata } from '../../src/core/jpeg';
 import { verifyCleanImage } from '../../src/core/verify';
-import { createCorruptFixtures, createSyntheticJpeg } from '../fixtures/generate-fixtures';
+import {
+  createCorruptFixtures,
+  createSyntheticArithmeticJpeg,
+  createSyntheticJpeg,
+  createSyntheticProgressiveJpegWithDriRst,
+} from '../fixtures/generate-fixtures';
 
 function findSosOffset(jpeg: Uint8Array): number {
   let offset = 2;
@@ -118,6 +123,26 @@ describe('stripJpegMetadata (allowlist)', () => {
     expect(await exifr.parse(result.data, { gps: true }).catch(() => undefined)).toBeUndefined();
     const verify = await verifyCleanImage(result.data, 'jpeg', false);
     expect(verify.verified).toBe(true);
+  });
+
+  it('strips metadata cleanly from progressive multi-scan JPEG (SOF2 + DRI + RST0) and arithmetic-coded JPEG (SOF9 + DAC + TEM)', async () => {
+    const prog = createSyntheticProgressiveJpegWithDriRst();
+    const progRes = stripJpegMetadata(prog, { stripIccProfile: true });
+    expect(progRes.ok).toBe(true);
+    if (progRes.ok) {
+      expect(progRes.removedMarkers).toEqual(expect.arrayContaining(['APP1 (EXIF)', 'APP11 (JUMBF/C2PA)']));
+      const vProg = await verifyCleanImage(progRes.data, 'jpeg', false);
+      expect(vProg.verified).toBe(true);
+    }
+
+    const arith = createSyntheticArithmeticJpeg();
+    const arithRes = stripJpegMetadata(arith, { stripIccProfile: true });
+    expect(arithRes.ok).toBe(true);
+    if (arithRes.ok) {
+      expect(arithRes.removedMarkers).toEqual(expect.arrayContaining(['APP1 (EXIF)', 'APP11 (JUMBF/C2PA)']));
+      const vArith = await verifyCleanImage(arithRes.data, 'jpeg', false);
+      expect(vArith.verified).toBe(true);
+    }
   });
 
   it('rejects corrupt, truncated, duplicate-SOI, missing-SOF, and bad-length JPEGs cleanly', () => {

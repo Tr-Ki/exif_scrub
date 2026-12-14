@@ -57,8 +57,18 @@ export function ExposureTable({ inspect, thumbnailUrl }: ExposureTableProps): JS
 
       {inspect.orientation > 1 ? (
         <div class="notice-box notice-warning" role="status">
-          Ảnh gốc có cờ xoay <strong>Orientation = {inspect.orientation}</strong>. ExifScrub tự động xoay thẳng
-          pixel trước khi xóa EXIF để ảnh không bị nghiêng/lộn ngược khi đăng lên mạng.
+          {inspect.format === 'png' || inspect.format === 'webp' ? (
+            <>
+              Ảnh {inspect.format.toUpperCase()} gốc có cờ xoay <strong>Orientation = {inspect.orientation}</strong>.
+              ExifScrub giữ nguyên pixel lossless nên không tự xoay ảnh {inspect.format.toUpperCase()} — hãy kiểm tra
+              tab <em>So sánh Trước / Sau</em> xem hướng ảnh đã đúng chưa sau khi xóa EXIF.
+            </>
+          ) : (
+            <>
+              Ảnh gốc có cờ xoay <strong>Orientation = {inspect.orientation}</strong>. ExifScrub tự động xoay thẳng
+              pixel trước khi xóa EXIF để ảnh không bị nghiêng/lộn ngược khi đăng lên mạng.
+            </>
+          )}
         </div>
       ) : null}
 

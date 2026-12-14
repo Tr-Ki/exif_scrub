@@ -259,6 +259,9 @@ export async function inspectImageMetadata(bytes: Uint8Array, format: ImageForma
           gps: true,
           translateValues: false,
         })) as Record<string, unknown> | undefined;
+        if (typeof parsed?.Orientation === 'number' && parsed.Orientation >= 1 && parsed.Orientation <= 8) {
+          orientation = parsed.Orientation;
+        }
       } catch {
         parsed = undefined;
       }

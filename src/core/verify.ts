@@ -1,4 +1,5 @@
 import exifr from 'exifr';
+import { isKnownStandardIccProfile, isKnownStandardPngIccp } from './icc';
 import { extractWebpMetadataChunks } from './inspect';
 import { computePngCrc32, isValidPngAllowlistLength } from './png';
 import type { VerificationResult } from './types';
@@ -132,7 +133,14 @@ function auditCleanJpeg(bytes: Uint8Array, allowIcc: boolean): string[] {
         findings.push('APP14 (non-Adobe)');
       }
     } else if (marker === 0xe2) {
-      if (!allowIcc || !startsWithAscii(payload, 0, 'ICC_PROFILE\x00')) {
+      const isStandardIcc =
+        allowIcc &&
+        payload.length >= 14 &&
+        startsWithAscii(payload, 0, 'ICC_PROFILE\x00') &&
+        payload[12] === 1 &&
+        payload[13] === 1 &&
+        isKnownStandardIccProfile(payload.subarray(14));
+      if (!isStandardIcc) {
         findings.push(startsWithAscii(payload, 0, 'MPF\x00') ? 'APP2 (MPF)' : 'APP2');
       }
     } else if (
@@ -204,8 +212,8 @@ function auditCleanPng(bytes: Uint8Array, allowIcc: boolean): string[] {
       } else if (type === 'IDAT') {
         sawIdat = true;
       }
-    } else if (type === 'iCCP' && allowIcc) {
-      // Allowed when user keeps ICC
+    } else if (type === 'iCCP' && allowIcc && isKnownStandardPngIccp(bytes.subarray(offset + 8, offset + 8 + length))) {
+      // Allowed standard sRGB/Display P3 when user keeps ICC
     } else {
       findings.push(type);
     }
@@ -303,7 +311,7 @@ function auditCleanWebp(bytes: Uint8Array, allowIcc: boolean): string[] {
           subPos += 8 + subSize + (subSize % 2);
         }
       }
-    } else if (id === 'ICCP' && allowIcc) {
+    } else if (id === 'ICCP' && allowIcc && isKnownStandardIccProfile(bytes.subarray(dataStart, dataEnd))) {
       sawIccp = true;
     } else {
       findings.push(id.trim() || 'UNKNOWN');

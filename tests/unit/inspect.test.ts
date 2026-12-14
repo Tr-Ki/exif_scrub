@@ -44,14 +44,19 @@ describe('inspectImageMetadata', () => {
     expect(report.rawMarkersFound).toContain('tIME');
   });
 
-  it('inspects WebP EXIF and XMP chunks', async () => {
-    const webp = createSyntheticWebp();
+  it('inspects WebP EXIF and XMP chunks including Orientation != 1', async () => {
+    const webp = createSyntheticWebp({ orientation: 6 });
     const report = await inspectImageMetadata(webp, 'webp');
 
     expect(report.gpsFieldCount).toBe(1);
     expect(report.hasIccProfile).toBe(true);
+    expect(report.orientation).toBe(6);
     expect(report.rawMarkersFound).toContain('EXIF');
     expect(report.rawMarkersFound).toContain('XMP');
+
+    const png = createSyntheticPng({ orientation: 6 });
+    const pngReport = await inspectImageMetadata(png, 'png');
+    expect(pngReport.orientation).toBe(6);
   });
 
   it('handles truncated metadata gracefully without throwing', async () => {

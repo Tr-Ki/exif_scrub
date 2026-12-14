@@ -13,6 +13,7 @@ export interface SyntheticJpegOptions {
   includeAdobeApp14?: boolean;
   includeJfifThumbnail?: boolean;
   includeTrailingJpegWithExif?: boolean;
+  iccDescription?: string;
   gpsLatDeg?: number;
   gpsLonDeg?: number;
 }
@@ -390,15 +391,33 @@ export function buildSyntheticExifTiff(options: SyntheticJpegOptions = {}): Uint
   return tiff.toUint8Array();
 }
 
-function buildMinimalIccProfile(): Uint8Array {
-  const icc = new Uint8Array(128);
+function buildMinimalIccProfile(description = 'sRGB IEC61966-2.1'): Uint8Array {
+  // Minimal valid ICC v2 profile with 'desc' ASCII tag so standard profile verification can inspect it
+  const descText = asciiBytes(`${description}\0`);
+  const descTagLen = 12 + descText.length;
+  const paddedTagLen = descTagLen + ((4 - (descTagLen % 4)) % 4);
+  const tagOffset = 128 + 4 + 12; // header + tagCount + 1 tag entry
+  const totalLen = tagOffset + paddedTagLen;
+  const icc = new Uint8Array(totalLen);
   const view = new DataView(icc.buffer);
-  view.setUint32(0, 128, false);
-  icc.set(asciiBytes('acsp'), 36);
+  view.setUint32(0, totalLen, false);
   icc.set(asciiBytes('RGB '), 16);
   icc.set(asciiBytes('XYZ '), 20);
+  icc.set(asciiBytes('acsp'), 36);
+  // Tag table: 1 tag ('desc')
+  view.setUint32(128, 1, false);
+  icc.set(asciiBytes('desc'), 132);
+  view.setUint32(136, tagOffset, false);
+  view.setUint32(140, descTagLen, false);
+  // 'desc' type signature + reserved 0 + ASCII count + ASCII string
+  icc.set(asciiBytes('desc'), tagOffset);
+  view.setUint32(tagOffset + 4, 0, false);
+  view.setUint32(tagOffset + 8, descText.length, false);
+  icc.set(descText, tagOffset + 12);
   return icc;
 }
+
+export { buildMinimalIccProfile };
 
 function buildXmpApp1Payload(): Uint8Array {
   const header = asciiBytes(['http', '://ns.adobe.com/xap/1.0/\0'].join(''));
@@ -445,7 +464,7 @@ export function createSyntheticJpeg(options: SyntheticJpegOptions = {}): Uint8Ar
   if (options.includeIcc ?? true) {
     const iccHeader = asciiBytes('ICC_PROFILE\0');
     const iccMeta = new Uint8Array([1, 1]);
-    parts.push(makeJpegSegment(0xe2, concatBytes([iccHeader, iccMeta, buildMinimalIccProfile()])));
+    parts.push(makeJpegSegment(0xe2, concatBytes([iccHeader, iccMeta, buildMinimalIccProfile(options.iccDescription)])));
   }
 
   if (options.includeMpf ?? true) {
@@ -564,7 +583,13 @@ function makePngChunk(type: string, data: Uint8Array): Uint8Array {
 }
 
 export function createSyntheticPng(
-  options: { includeIcc?: boolean; includeUnknownAncillary?: boolean; includeTrailingBytes?: boolean } = {},
+  options: {
+    includeIcc?: boolean;
+    iccDescription?: string;
+    orientation?: number;
+    includeUnknownAncillary?: boolean;
+    includeTrailingBytes?: boolean;
+  } = {},
 ): Uint8Array {
   const sig = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   const ihdrData = new Uint8Array(13);
@@ -584,11 +609,15 @@ export function createSyntheticPng(
   ];
 
   if (options.includeIcc ?? true) {
-    const iccData = concatBytes([asciiBytes('sRGB-Synth\0'), new Uint8Array([0]), zlibSync(buildMinimalIccProfile())]);
+    const iccData = concatBytes([
+      asciiBytes('sRGB-Synth\0'),
+      new Uint8Array([0]),
+      zlibSync(buildMinimalIccProfile(options.iccDescription)),
+    ]);
     chunks.push(makePngChunk('iCCP', iccData));
   }
 
-  const exifData = buildSyntheticExifTiff({ includeThumbnail: false });
+  const exifData = buildSyntheticExifTiff({ includeThumbnail: false, orientation: options.orientation ?? 1 });
   chunks.push(makePngChunk('eXIf', exifData));
   chunks.push(makePngChunk('tEXt', asciiBytes('Author\0Synthetic Author')));
   chunks.push(makePngChunk('iTXt', asciiBytes('Comment\0\0\0\0\0Synthetic UTF8 Comment')));
@@ -698,7 +727,13 @@ function buildMinimalVp8l16x8Payload(): Uint8Array {
 }
 
 export function createSyntheticWebp(
-  options: { includeIcc?: boolean; includeUnknownChunk?: boolean; includeTrailingBytes?: boolean } = {},
+  options: {
+    includeIcc?: boolean;
+    iccDescription?: string;
+    orientation?: number;
+    includeUnknownChunk?: boolean;
+    includeTrailingBytes?: boolean;
+  } = {},
 ): Uint8Array {
   const includeIcc = options.includeIcc ?? true;
   const vp8xPayload = new Uint8Array(10);
@@ -711,10 +746,10 @@ export function createSyntheticWebp(
 
   const chunks: Uint8Array[] = [makeRiffChunk('VP8X', vp8xPayload)];
   if (includeIcc) {
-    chunks.push(makeRiffChunk('ICCP', buildMinimalIccProfile()));
+    chunks.push(makeRiffChunk('ICCP', buildMinimalIccProfile(options.iccDescription)));
   }
   chunks.push(makeRiffChunk('VP8L', buildMinimalVp8l16x8Payload()));
-  chunks.push(makeRiffChunk('EXIF', buildSyntheticExifTiff({ includeThumbnail: false })));
+  chunks.push(makeRiffChunk('EXIF', buildSyntheticExifTiff({ includeThumbnail: false, orientation: options.orientation ?? 1 })));
   chunks.push(
     makeRiffChunk(
       'XMP ',
@@ -738,6 +773,52 @@ export function createSyntheticWebp(
     return concatBytes([riff, asciiBytes('TRAILING_WEBP_SECRET')]);
   }
   return riff;
+}
+
+export function createSyntheticProgressiveJpegWithDriRst(): Uint8Array {
+  const sof2 = makeJpegSegment(0xc2, new Uint8Array([8, 0, 8, 0, 16, 1, 1, 0x11, 0]));
+  const dri = makeJpegSegment(0xdd, new Uint8Array([0x00, 0x01])); // restart interval = 1 MCU
+  const { scanData } = buildBaselineGrayJpegBody(2, 1);
+  const sos1 = makeJpegSegment(0xda, new Uint8Array([1, 1, 0x00, 0x00, 0x00, 0x00]));
+  const sos2 = makeJpegSegment(0xda, new Uint8Array([1, 1, 0x00, 0x01, 0x3f, 0x00]));
+  const exif = makeJpegSegment(0xe1, concatBytes([asciiBytes('Exif\0\0'), buildSyntheticExifTiff()]));
+  const app11 = makeJpegSegment(0xeb, asciiBytes('JP\x00\x01jumbc2paSecret'));
+  return concatBytes([
+    new Uint8Array([0xff, 0xd8]),
+    exif,
+    app11,
+    buildDqtSegment(),
+    sof2,
+    buildDhtGraySegment(),
+    dri,
+    sos1,
+    scanData.subarray(0, 1),
+    new Uint8Array([0xff, 0xd0]), // RST0 inside scan 1
+    scanData.subarray(1),
+    buildDhtGraySegment(),
+    sos2,
+    new Uint8Array([0x28, 0xaf]),
+    new Uint8Array([0xff, 0xd9]),
+  ]);
+}
+
+export function createSyntheticArithmeticJpeg(): Uint8Array {
+  const sof9 = makeJpegSegment(0xc9, new Uint8Array([8, 0, 8, 0, 16, 1, 1, 0x11, 0]));
+  const dac = makeJpegSegment(0xcc, new Uint8Array([0x00, 0x05, 0x10, 0x05]));
+  const sos = buildSosGraySegment();
+  const exif = makeJpegSegment(0xe1, concatBytes([asciiBytes('Exif\0\0'), buildSyntheticExifTiff()]));
+  const app11 = makeJpegSegment(0xeb, asciiBytes('JP\x00\x01jumbc2paSecret'));
+  return concatBytes([
+    new Uint8Array([0xff, 0xd8]),
+    exif,
+    app11,
+    buildDqtSegment(),
+    sof9,
+    dac,
+    sos,
+    new Uint8Array([0x12, 0xff, 0x01, 0x34, 0xff, 0x00, 0x56]), // includes TEM (FF 01) & stuffed byte (FF 00)
+    new Uint8Array([0xff, 0xd9]),
+  ]);
 }
 
 export function createAnimatedWebpWithSmuggledExif(): Uint8Array {
