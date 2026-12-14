@@ -191,4 +191,70 @@ describe('BatchProcessor', () => {
     processor.dispose();
     expect(revokeSpy).toHaveBeenCalled();
   });
+
+  it('drops GPS coordinates from RAM on removeItem/applyRedaction and never writes location.hash', async () => {
+    stubBlobUrls();
+    const { FakeOffscreen, FakeBmp } = (() => {
+      const sampleOut = createSyntheticJpeg({ orientation: 1, gpsLatDeg: undefined, gpsLonDeg: undefined });
+      return {
+        FakeBmp: { width: 16, height: 8, close: vi.fn() },
+        FakeOffscreen: class {
+          width: number;
+          height: number;
+          constructor(w: number, h: number) {
+            this.width = w;
+            this.height = h;
+          }
+          getContext() {
+            return {
+              setTransform: vi.fn(),
+              drawImage: vi.fn(),
+              getImageData: (_x: number, _y: number, w: number, h: number) => ({
+                data: new Uint8ClampedArray(w * h * 4),
+                width: w,
+                height: h,
+              }),
+              putImageData: vi.fn(),
+            };
+          }
+          convertToBlob() {
+            return Promise.resolve(new Blob([new Uint8Array(sampleOut)], { type: 'image/jpeg' }));
+          }
+        },
+      };
+    })();
+    vi.stubGlobal('OffscreenCanvas', FakeOffscreen);
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue(FakeBmp));
+
+    const processor = new BatchProcessor(() => null);
+    const gpsJpg = makeFileWithBuffer(
+      createSyntheticJpeg({ orientation: 1, gpsLatDeg: 21.028511, gpsLonDeg: 105.854165 }),
+      'public-landmark.jpg',
+      'image/jpeg',
+    );
+    processor.enqueueFiles([gpsJpg], { stripIccProfile: true });
+    await vi.waitFor(() => {
+      expect(processor.getItems()[0]?.status).toBe('done');
+    });
+
+    const item = processor.getItems()[0];
+    expect(item?.result?.beforeInspect.gps?.latitude).toBeCloseTo(21.028511, 5);
+    expect(window.location.hash).toBe('');
+
+    if (item) {
+      await processor.applyRedaction(item.id, [{ x: 0, y: 0, width: 4, height: 4, mode: 'blackout' }], {
+        stripIccProfile: true,
+      });
+    }
+    const afterRedact = processor.getItems()[0];
+    expect(afterRedact?.result?.beforeInspect.gps).toBeUndefined();
+
+    if (afterRedact) {
+      processor.removeItem(afterRedact.id);
+    }
+    expect(processor.getItems()).toHaveLength(0);
+    expect(window.location.hash).toBe('');
+    processor.dispose();
+    vi.unstubAllGlobals();
+  });
 });

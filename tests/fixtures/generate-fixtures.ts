@@ -300,15 +300,20 @@ function u32Bytes(v: number): Uint8Array {
   return new Uint8Array([v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff]);
 }
 
-function rationalTripleBytes(deg: number, min = 0, sec = 0): Uint8Array {
+function rationalTripleBytes(deg: number): Uint8Array {
   const out = new Uint8Array(24);
   const view = new DataView(out.buffer);
-  view.setUint32(0, Math.round(deg * 1000), true);
-  view.setUint32(4, 1000, true);
-  view.setUint32(8, min, true);
+  const absDeg = Math.abs(deg);
+  const d = Math.floor(absDeg);
+  const remMin = (absDeg - d) * 60;
+  const m = Math.floor(remMin);
+  const sScaled = Math.round((remMin - m) * 60 * 10_000);
+  view.setUint32(0, d, true);
+  view.setUint32(4, 1, true);
+  view.setUint32(8, m, true);
   view.setUint32(12, 1, true);
-  view.setUint32(16, sec, true);
-  view.setUint32(20, 1, true);
+  view.setUint32(16, sScaled, true);
+  view.setUint32(20, 10_000, true);
   return out;
 }
 

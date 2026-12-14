@@ -41,6 +41,15 @@
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 18px;
+
+  --map-ocean: #e0f2fe;
+  --map-land: #f8fafc;
+  --map-border: #475569;
+  --map-province: #94a3b8;
+  --map-grid: rgba(15, 23, 42, 0.08);
+  --map-pin: #dc2626;
+  --map-ring-fill: rgba(220, 38, 38, 0.16);
+  --map-ring-stroke: #b91c1c;
 }
 
 :root[data-theme='dark'] {
@@ -83,4 +92,13 @@
   --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.45);
   --shadow-md: 0 14px 34px -8px rgba(0, 0, 0, 0.6);
   --shadow-glow: 0 0 0 4px rgba(16, 185, 129, 0.18);
+
+  --map-ocean: #091326;
+  --map-land: #162238;
+  --map-border: #64748b;
+  --map-province: #334155;
+  --map-grid: rgba(148, 163, 184, 0.12);
+  --map-pin: #f87171;
+  --map-ring-fill: rgba(248, 113, 113, 0.22);
+  --map-ring-stroke: #fca5a5;
 }

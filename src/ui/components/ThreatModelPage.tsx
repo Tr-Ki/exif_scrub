@@ -47,6 +47,13 @@ export function ThreatModelPage(): JSX.Element {
               <strong>Rủi ro lộ tên tệp gốc &amp; máy chủ trung gian:</strong> Đổi tên xuất thành chuỗi ngẫu nhiên (
               <code>exif-scrub-*.ext</code>) và xử lý 100% trong RAM trình duyệt dưới CSP <code>connect-src &apos;none&apos;</code>.
             </li>
+            <li>
+              <strong>Bản đồ vị trí lộ ra ngoại tuyến &amp; liên kết OpenStreetMap tùy chọn:</strong> Dữ liệu đường
+              biên quốc gia và tỉnh/thành (Natural Earth, Public Domain) được đóng gói sẵn để vẽ bằng SVG ngay trong RAM,
+              không gọi Google Maps, API hay máy chủ bản đồ nào. Nếu ảnh gốc còn GPS và bạn tự bấm liên kết{' '}
+              <em>Xem trên bản đồ trực tuyến</em> mở tab mới, tọa độ mới được gửi tới OpenStreetMap theo chủ đích của
+              bạn; liên kết này bị ẩn ngay sau khi ảnh đã làm sạch/che vùng.
+            </li>
           </ul>
         </article>
 
@@ -96,6 +103,12 @@ export function ThreatModelPage(): JSX.Element {
               khi tải về. Trong bảng gợi ý, chuỗi xem trước (ví dụ <code>091***89</code>,{' '}
               <code>ab***@domain.com</code>) chỉ tồn tại tạm trong RAM để bạn phân biệt đúng vùng cần che; bản chép OCR
               thô bị xóa ngay sau khi khớp mẫu và không bao giờ ghi ra console hay storage.
+            </li>
+            <li>
+              <strong>Khi bạn chủ động bấm liên kết OpenStreetMap:</strong> Bản đồ ngoại tuyến mặc định không gửi dữ
+              liệu đi đâu; tuy nhiên nếu bạn tự bấm nút mở tab mới <em>Xem trên bản đồ trực tuyến</em> từ ảnh gốc còn
+              GPS, tọa độ sẽ được gửi tới máy chủ OpenStreetMap (hệ thống luôn cảnh báo trước và ẩn nút này sau khi ảnh
+              đã làm sạch/che vùng).
             </li>
           </ul>
         </article>

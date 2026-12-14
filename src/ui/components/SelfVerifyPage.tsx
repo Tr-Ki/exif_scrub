@@ -89,6 +89,12 @@ export function SelfVerifyPage(): JSX.Element {
               thuộc chính trang web (hoặc đọc từ Cache nếu đã bật offline) — hoàn toàn không kết nối tới CDN nào.
             </li>
             <li>
+              Nếu bạn mở <em>Bản đồ vị trí lộ ra (ngoại tuyến)</em> trên ảnh còn GPS, trình duyệt chỉ tải chunk SVG + dữ
+              liệu Natural Earth nội bộ từ chính trang web (<strong>0 request ra tile server hay API bản đồ</strong>).
+              Mọi request ngoài chỉ có thể xảy ra nếu bạn tự bấm mở tab mới liên kết <em>OpenStreetMap</em> sau dòng
+              cảnh báo.
+            </li>
+            <li>
               Để kiểm tra CSP đầy đủ từ máy chủ, bấm vào dòng request HTML đầu tiên trong tab Network → xem mục{' '}
               <strong>Response Headers</strong> → đối chiếu dòng <code>Content-Security-Policy</code>.
             </li>

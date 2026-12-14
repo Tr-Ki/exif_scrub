@@ -2,14 +2,42 @@ import type { JSX } from 'preact';
 import { useState } from 'preact/hooks';
 import type { InspectResult } from '../../core/types';
 import { riskLabelVi } from '../i18n/vi';
+import type { OfflineLocationMapProps } from './OfflineLocationMap';
 
 export interface ExposureTableProps {
   readonly inspect: InspectResult;
   readonly thumbnailUrl?: string;
+  readonly allowOnlineMapLink?: boolean;
 }
 
-export function ExposureTable({ inspect, thumbnailUrl }: ExposureTableProps): JSX.Element {
+type OfflineMapComponent = (props: OfflineLocationMapProps) => JSX.Element;
+
+export function ExposureTable({
+  inspect,
+  thumbnailUrl,
+  allowOnlineMapLink = false,
+}: ExposureTableProps): JSX.Element {
   const [showThumbPreview, setShowThumbPreview] = useState(false);
+  const [showOfflineMap, setShowOfflineMap] = useState(false);
+  const [loadingMap, setLoadingMap] = useState(false);
+  const [MapComponent, setMapComponent] = useState<OfflineMapComponent | null>(null);
+
+  const toggleOfflineMap = async () => {
+    if (showOfflineMap) {
+      setShowOfflineMap(false);
+      return;
+    }
+    if (!MapComponent) {
+      setLoadingMap(true);
+      try {
+        const mod = await import('./OfflineLocationMap');
+        setMapComponent(() => mod.OfflineLocationMap);
+      } finally {
+        setLoadingMap(false);
+      }
+    }
+    setShowOfflineMap(true);
+  };
 
   return (
     <div class="exposure-section">
@@ -41,9 +69,25 @@ export function ExposureTable({ inspect, thumbnailUrl }: ExposureTableProps): JS
                   </td>
                   <td>
                     <span class="mono-value">{item.valueText}</span>
-                    {item.category === 'gps' ? (
+                    {item.category === 'gps' && inspect.gps ? (
                       <div class="file-submeta">
-                        (Hiển thị tọa độ văn bản — không nhúng bản đồ bên thứ ba)
+                        <div>(Hiển thị tọa độ văn bản — không nhúng bản đồ bên thứ ba)</div>
+                        <button
+                          type="button"
+                          class="btn btn-sm"
+                          style="margin-top: 0.4rem;"
+                          aria-expanded={showOfflineMap}
+                          disabled={loadingMap}
+                          onClick={() => {
+                            void toggleOfflineMap();
+                          }}
+                        >
+                          {loadingMap
+                            ? 'Đang mở bản đồ ngoại tuyến…'
+                            : showOfflineMap
+                              ? 'Ẩn bản đồ vị trí lộ ra'
+                              : 'Xem bản đồ vị trí lộ ra (ngoại tuyến)'}
+                        </button>
                       </div>
                     ) : null}
                   </td>
@@ -54,6 +98,10 @@ export function ExposureTable({ inspect, thumbnailUrl }: ExposureTableProps): JS
           </table>
         </div>
       )}
+
+      {showOfflineMap && inspect.gps && MapComponent ? (
+        <MapComponent gps={inspect.gps} allowOnlineMapLink={allowOnlineMapLink} />
+      ) : null}
 
       {inspect.format === 'pdf' ? (
         <div class="notice-box notice-warning" role="status">

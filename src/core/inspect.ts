@@ -1,5 +1,5 @@
 import exifr from 'exifr';
-import type { ExposureItem, ImageFormat, InspectResult } from './types';
+import type { ExposureItem, GpsLocationInfo, ImageFormat, InspectResult } from './types';
 
 function readAscii(bytes: Uint8Array, start: number, len: number): string {
   let out = '';
@@ -306,9 +306,27 @@ export async function inspectImageMetadata(bytes: Uint8Array, format: ImageForma
   const items: ExposureItem[] = [];
   let gpsFieldCount = 0;
   let deviceFieldCount = 0;
+  let gpsInfo: GpsLocationInfo | undefined;
 
-  if (parsed && typeof parsed.latitude === 'number' && typeof parsed.longitude === 'number') {
+  if (
+    parsed &&
+    typeof parsed.latitude === 'number' &&
+    typeof parsed.longitude === 'number' &&
+    Number.isFinite(parsed.latitude) &&
+    Number.isFinite(parsed.longitude) &&
+    Math.abs(parsed.latitude) <= 90 &&
+    Math.abs(parsed.longitude) <= 180
+  ) {
     gpsFieldCount += 1;
+    const rawHPosErr = parsed.GPSHPositioningError;
+    const hasExifError = typeof rawHPosErr === 'number' && Number.isFinite(rawHPosErr) && rawHPosErr > 0;
+    const accuracyMeters = hasExifError ? Math.max(1, Math.min(10_000, Math.round(rawHPosErr))) : 15;
+    gpsInfo = {
+      latitude: parsed.latitude,
+      longitude: parsed.longitude,
+      accuracyMeters,
+      accuracySource: hasExifError ? 'exif' : 'estimated',
+    };
     items.push({
       id: 'gps',
       category: 'gps',
@@ -456,6 +474,7 @@ export async function inspectImageMetadata(bytes: Uint8Array, format: ImageForma
     hasEmbeddedThumbnail: Boolean(thumbBytes) || scan.hasMpf,
     embeddedThumbnailBytes: thumbBytes,
     hasIccProfile: scan.hasIcc,
+    gps: gpsInfo,
     gpsFieldCount,
     deviceFieldCount,
     totalFieldCount: items.length,

@@ -60,6 +60,8 @@ export default function getCompressedTrainedData() {
 
 function splitManualChunks(id: string): string | undefined {
   if (
+    id.includes('node_modules/preact') ||
+    id.includes('node_modules\\preact') ||
     id.includes('commonjsHelpers') ||
     id.includes('preload-helper') ||
     id.includes('src/core/filename.ts') ||
@@ -100,10 +102,20 @@ function splitManualChunks(id: string): string | undefined {
   if (id.includes('virtual:tessdata-eng')) {
     return 'ocr-lazy-eng';
   }
+  if (
+    id.includes('src/data/natural-earth-atlas.json') ||
+    id.includes('src\\data\\natural-earth-atlas.json') ||
+    id.includes('src/core/geo-map.ts') ||
+    id.includes('src\\core\\geo-map.ts') ||
+    id.includes('src/ui/components/OfflineLocationMap.tsx') ||
+    id.includes('src\\ui\\components\\OfflineLocationMap.tsx')
+  ) {
+    return 'offline-map-lazy';
+  }
   return undefined;
 }
 
-const LAZY_CHUNK_PREFIXES = ['ocr-lazy', 'ocr.worker', 'heic-wasm', 'wasm-bundle', 'pdf-lazy', 'jsqr-lazy'];
+const LAZY_CHUNK_PREFIXES = ['ocr-lazy', 'ocr.worker', 'heic-wasm', 'wasm-bundle', 'pdf-lazy', 'jsqr-lazy', 'offline-map-lazy'];
 
 function pwaServiceWorkerPlugin(): Plugin {
   return {

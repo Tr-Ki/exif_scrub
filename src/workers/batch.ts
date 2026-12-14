@@ -401,6 +401,7 @@ export class BatchProcessor {
     const sanitizedBeforeInspect = {
       ...originalBeforeInspect,
       embeddedThumbnailBytes: undefined,
+      gps: undefined,
     };
 
     const newAfterBlob = new Blob([new Uint8Array(outcome.data)], { type: outcome.outputMime });

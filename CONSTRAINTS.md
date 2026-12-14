@@ -63,6 +63,7 @@ Các chỉ số sẽ được đo tự động và ghi giá trị gốc ngay khi
 | Lazy PDF (`pdf-lazy`) | 363 kB (cap: **400.00 kB** gzip) | fail > 400 kB |
 | Lazy QR (`jsqr-lazy`) | 46.35 kB (cap: **60.00 kB** gzip) | fail > 60 kB |
 | Lazy HEIC (`heic-wasm`, per-context runtime load) | 701.17 kB (cap: **800.00 kB** gzip; lưu ý build Vite tách riêng graph Worker + fallback = 1,402 kB tổng trên đĩa) | fail > 800 kB/context |
+| Lazy Offline Map (`offline-map-lazy`, Natural Earth + SVG renderer) | 143.86 kB (cap: **400.00 kB** gzip) | fail > 400 kB |
 
 ---
 
@@ -73,3 +74,4 @@ Mọi ngoại lệ đều phải có **ID, Lý do, Người phê duyệt (Owner)
 | ID | Rule | Path | Reason | Owner | Expires |
 |---|---|---|---|---|---|
 | EXC-001 | Zero `caches.open` in `src/` | `src/sw.ts` | PWA offline Service Worker chỉ được phép dùng Cache Storage cho tài sản tĩnh của bản build (`/` và `/assets/*.js,css`), cấm tuyệt đối lưu ảnh người dùng hoặc `blob:` (xem [ADR-002](docs/adr/ADR-002-pwa-offline-static-cache.md)) | Maintainer | 2027-03-14 |
+| EXC-002 | Zero external URLs in `src/` | `src/core/geo-map.ts` | Chỉ cho phép tạo chuỗi liên kết `https://www.openstreetmap.org/` để người dùng tự bấm mở tab mới (`rel="noopener noreferrer"`) sau cảnh báo rõ ràng; cấm `fetch()`, `iframe`, script hay tile server | Maintainer | 2027-03-14 |

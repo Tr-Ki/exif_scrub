@@ -64,5 +64,21 @@ describe('inspectImageMetadata', () => {
     const report = await inspectImageMetadata(truncatedJpeg, 'jpeg');
     expect(report.format).toBe('jpeg');
     expect(report.gpsFieldCount).toBe(0);
+    expect(report.gps).toBeUndefined();
+  });
+
+  it('extracts numeric public landmark GPS coordinates and accuracy for offline map preview', async () => {
+    // Public landmark: Hoan Kiem Lake, Hanoi (21.028511 N, 105.854165 E)
+    const jpeg = createSyntheticJpeg({
+      orientation: 1,
+      gpsLatDeg: 21.028511,
+      gpsLonDeg: 105.854165,
+    });
+    const report = await inspectImageMetadata(jpeg, 'jpeg');
+    expect(report.gps).toBeDefined();
+    expect(report.gps?.latitude).toBeCloseTo(21.028511, 5);
+    expect(report.gps?.longitude).toBeCloseTo(105.854165, 5);
+    expect(report.gps?.accuracyMeters).toBeGreaterThanOrEqual(1);
+    expect(report.gps?.accuracySource).toBe('estimated');
   });
 });

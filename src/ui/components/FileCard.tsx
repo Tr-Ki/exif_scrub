@@ -121,7 +121,11 @@ export function FileCard({ item, onRemove, onApplyRedaction }: FileCardProps): J
           </div>
 
           {activeTab === 'exposure' ? (
-            <ExposureTable inspect={item.result.beforeInspect} thumbnailUrl={item.thumbnailUrl} />
+            <ExposureTable
+              inspect={item.result.beforeInspect}
+              thumbnailUrl={item.thumbnailUrl}
+              allowOnlineMapLink={Boolean(item.beforeUrl) && Boolean(item.result.beforeInspect.gps)}
+            />
           ) : activeTab === 'redact' && item.result.outputFormat !== 'pdf' && item.afterUrl ? (
             <RedactionEditor
               afterUrl={item.afterUrl}

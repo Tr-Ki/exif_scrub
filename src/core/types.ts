@@ -27,6 +27,13 @@ export interface ExposureItem {
   readonly explanationVi: string;
 }
 
+export interface GpsLocationInfo {
+  readonly latitude: number;
+  readonly longitude: number;
+  readonly accuracyMeters: number;
+  readonly accuracySource: 'exif' | 'estimated';
+}
+
 export interface InspectResult {
   readonly format: ImageFormat;
   readonly items: readonly ExposureItem[];
@@ -34,6 +41,7 @@ export interface InspectResult {
   readonly hasEmbeddedThumbnail: boolean;
   readonly embeddedThumbnailBytes?: Uint8Array;
   readonly hasIccProfile: boolean;
+  readonly gps?: GpsLocationInfo;
   readonly gpsFieldCount: number;
   readonly deviceFieldCount: number;
   readonly totalFieldCount: number;

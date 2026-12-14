@@ -85,7 +85,13 @@ for (const file of sourceFiles) {
 
   const urls = content.match(EXTERNAL_URL_PATTERN);
   if (urls) {
-    violations.push(`${rel}: forbidden external URL(s) detected: ${urls.join(', ')}`);
+    const isGeoMapFile = rel === 'src/core/geo-map.ts' || rel === 'src\\core\\geo-map.ts';
+    const disallowed = isGeoMapFile
+      ? urls.filter((url) => !/^https:\/\/www\.openstreetmap\.org(?:\/|\?|$)/.test(url))
+      : urls;
+    if (disallowed.length > 0) {
+      violations.push(`${rel}: forbidden external URL(s) detected: ${disallowed.join(', ')}`);
+    }
   }
 }
 
@@ -94,7 +100,13 @@ for (const file of publicFiles) {
   const rel = relative(ROOT, file);
   const urls = content.match(EXTERNAL_URL_PATTERN);
   if (urls) {
-    violations.push(`${rel}: forbidden external URL(s) detected: ${urls.join(', ')}`);
+    const isGeoMapFile = rel === 'src/core/geo-map.ts' || rel === 'src\\core\\geo-map.ts';
+    const disallowed = isGeoMapFile
+      ? urls.filter((url) => !/^https:\/\/www\.openstreetmap\.org(?:\/|\?|$)/.test(url))
+      : urls;
+    if (disallowed.length > 0) {
+      violations.push(`${rel}: forbidden external URL(s) detected: ${disallowed.join(', ')}`);
+    }
   }
 }
 
