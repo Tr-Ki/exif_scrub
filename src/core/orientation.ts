@@ -27,6 +27,50 @@ export function assertPixelBounds(width: number, height: number): void {
   }
 }
 
+export function readJpegSofDimensions(
+  bytes: Uint8Array,
+): { readonly width: number; readonly height: number } | null {
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) {
+    return null;
+  }
+  let offset = 2;
+  while (offset + 3 < bytes.length) {
+    if (bytes[offset] !== 0xff) {
+      return null;
+    }
+    while (offset < bytes.length && bytes[offset] === 0xff) {
+      offset += 1;
+    }
+    const marker = bytes[offset] ?? 0;
+    offset += 1;
+    if (marker === 0xd9 || marker === 0xda) {
+      return null;
+    }
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+      continue;
+    }
+    if (offset + 2 > bytes.length) {
+      return null;
+    }
+    const segLen = ((bytes[offset] ?? 0) << 8) | (bytes[offset + 1] ?? 0);
+    if (segLen < 2 || offset + segLen > bytes.length) {
+      return null;
+    }
+    const isSof =
+      (marker >= 0xc0 && marker <= 0xc3) ||
+      (marker >= 0xc5 && marker <= 0xc7) ||
+      (marker >= 0xc9 && marker <= 0xcb) ||
+      (marker >= 0xcd && marker <= 0xcf);
+    if (isSof && segLen >= 7) {
+      const height = ((bytes[offset + 3] ?? 0) << 8) | (bytes[offset + 4] ?? 0);
+      const width = ((bytes[offset + 5] ?? 0) << 8) | (bytes[offset + 6] ?? 0);
+      return { width, height };
+    }
+    offset += segLen;
+  }
+  return null;
+}
+
 export function getOrientedDimensions(
   width: number,
   height: number,
@@ -140,14 +184,14 @@ function createCanvasAndContext(
   throw new PixelAdapterError('CANVAS_UNAVAILABLE', 'Neither OffscreenCanvas nor HTMLCanvasElement 2D is available');
 }
 
-async function decodeRawBitmap(bytes: Uint8Array, mime: string): Promise<ImageBitmap> {
+async function decodeAutoOrientedBitmap(bytes: Uint8Array, mime: string): Promise<ImageBitmap> {
   if (typeof createImageBitmap !== 'function') {
     throw new PixelAdapterError('CANVAS_UNAVAILABLE', 'createImageBitmap is not available in this environment');
   }
   const copy = new Uint8Array(bytes);
   const blob = new Blob([copy], { type: mime });
   try {
-    return await createImageBitmap(blob, { imageOrientation: 'none' });
+    return await createImageBitmap(blob, { imageOrientation: 'from-image' });
   } catch {
     return await createImageBitmap(blob);
   }
@@ -156,12 +200,27 @@ async function decodeRawBitmap(bytes: Uint8Array, mime: string): Promise<ImageBi
 export function createBrowserPixelAdapter(): PixelEncodeAdapter {
   return {
     async bakeOrientationToJpeg(bytes: Uint8Array, orientation: number): Promise<Uint8Array> {
-      const bitmap = await decodeRawBitmap(bytes, 'image/jpeg');
+      const coded = readJpegSofDimensions(bytes);
+      const bitmap = await decodeAutoOrientedBitmap(bytes, 'image/jpeg');
       try {
         assertPixelBounds(bitmap.width, bitmap.height);
-        const target = getOrientedDimensions(bitmap.width, bitmap.height, orientation);
-        const { canvas, ctx } = createCanvasAndContext(target.width, target.height);
-        applyExifOrientationTransform(ctx, bitmap.width, bitmap.height, orientation);
+        const browserDidNotRotate =
+          coded !== null &&
+          orientation >= 5 &&
+          orientation <= 8 &&
+          coded.width !== coded.height &&
+          bitmap.width === coded.width &&
+          bitmap.height === coded.height;
+
+        if (browserDidNotRotate) {
+          const target = getOrientedDimensions(bitmap.width, bitmap.height, orientation);
+          const { canvas, ctx } = createCanvasAndContext(target.width, target.height);
+          applyExifOrientationTransform(ctx, bitmap.width, bitmap.height, orientation);
+          ctx.drawImage(bitmap, 0, 0);
+          return await encodeCanvas(canvas, 'image/jpeg', 0.95);
+        }
+
+        const { canvas, ctx } = createCanvasAndContext(bitmap.width, bitmap.height);
         ctx.drawImage(bitmap, 0, 0);
         return await encodeCanvas(canvas, 'image/jpeg', 0.95);
       } finally {
@@ -182,7 +241,7 @@ export function createBrowserPixelAdapter(): PixelEncodeAdapter {
       bytes: Uint8Array,
       sourceMime: string,
     ): Promise<{ data: Uint8Array; mime: 'image/jpeg' | 'image/png' }> {
-      const bitmap = await decodeRawBitmap(bytes, sourceMime);
+      const bitmap = await decodeAutoOrientedBitmap(bytes, sourceMime);
       try {
         assertPixelBounds(bitmap.width, bitmap.height);
         const { canvas, ctx } = createCanvasAndContext(bitmap.width, bitmap.height);

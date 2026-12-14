@@ -139,9 +139,6 @@ body {
   font-weight: 600;
   cursor: pointer;
   text-decoration: none;
-  transition:
-    background-color 0.15s ease,
-    border-color 0.15s ease;
 }
 
 .btn:hover:not(:disabled) {
@@ -191,9 +188,6 @@ body {
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-sm);
   cursor: pointer;
-  transition:
-    border-color 0.15s ease,
-    background-color 0.15s ease;
 }
 
 .dropzone:hover,

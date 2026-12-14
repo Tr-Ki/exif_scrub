@@ -55,20 +55,21 @@ export function DropZone({ onFilesSelected }: DropZoneProps): JSX.Element {
         <span class="btn btn-primary" aria-hidden="true">
           Chọn ảnh từ thiết bị
         </span>
-
-        <input
-          ref={inputRef}
-          type="file"
-          multiple
-          class="sr-only"
-          aria-label="Chọn nhiều tệp ảnh"
-          accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif"
-          onChange={(e) => {
-            handleFileList(e.currentTarget.files);
-            e.currentTarget.value = '';
-          }}
-        />
       </div>
+
+      <input
+        ref={inputRef}
+        type="file"
+        multiple
+        tabIndex={-1}
+        class="sr-only"
+        aria-label="Chọn nhiều tệp ảnh"
+        accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif"
+        onChange={(e) => {
+          handleFileList(e.currentTarget.files);
+          e.currentTarget.value = '';
+        }}
+      />
 
       <div class="security-banner" role="note">
         <strong>Cam kết không lưu trữ:</strong> Ảnh chỉ nằm tạm trong RAM của tab này và không bao giờ

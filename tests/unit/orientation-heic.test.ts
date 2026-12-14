@@ -74,11 +74,21 @@ describe('createBrowserPixelAdapter', () => {
     );
 
     const adapter = createBrowserPixelAdapter();
+    // Case A: bitmap matches SOF0 unrotated dimensions (16x8) -> adapter applies transform
     const baked = await adapter.bakeOrientationToJpeg(sampleOut, 6);
     expect(baked.byteLength).toBeGreaterThan(20);
     expect(transformSpy).toHaveBeenCalledWith(0, 1, -1, 0, 8, 0);
     expect(drawImageSpy).toHaveBeenCalledTimes(1);
     expect(closeSpy).toHaveBeenCalledTimes(1);
+
+    // Case B: browser already auto-oriented bitmap to 8x16 -> adapter draws 1:1 without double rotating
+    transformSpy.mockClear();
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn().mockResolvedValue({ width: 8, height: 16, close: closeSpy }),
+    );
+    await adapter.bakeOrientationToJpeg(sampleOut, 6);
+    expect(transformSpy).not.toHaveBeenCalled();
 
     const encodedRgba = await adapter.encodeRgbaToJpeg(new Uint8ClampedArray(16 * 8 * 4), 16, 8);
     expect(encodedRgba.byteLength).toBeGreaterThan(20);

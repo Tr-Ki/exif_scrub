@@ -66,6 +66,7 @@ export class BatchProcessor {
 
   constructor(workerFactory: () => WorkerLike | null = defaultWorkerFactory) {
     this.workerFactory = workerFactory;
+    this.ensureWorker();
   }
 
   subscribe(listener: (items: readonly BatchItem[]) => void): () => void {
