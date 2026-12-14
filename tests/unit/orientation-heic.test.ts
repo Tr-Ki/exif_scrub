@@ -1,0 +1,152 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { convertHeicToJpeg } from '../../src/core/heic';
+import { createBrowserPixelAdapter, PixelAdapterError } from '../../src/core/orientation';
+import { buildBaselineGrayJpegBody } from '../fixtures/generate-fixtures';
+
+function buildCleanSampleJpeg(): Uint8Array {
+  const { header, scanData } = buildBaselineGrayJpegBody(2, 1);
+  const out = new Uint8Array(2 + header.length + scanData.length + 2);
+  out[0] = 0xff;
+  out[1] = 0xd8;
+  out.set(header, 2);
+  out.set(scanData, 2 + header.length);
+  out[out.length - 2] = 0xff;
+  out[out.length - 1] = 0xd9;
+  return out;
+}
+
+describe('createBrowserPixelAdapter', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('throws CANVAS_UNAVAILABLE when createImageBitmap is missing', async () => {
+    vi.stubGlobal('createImageBitmap', undefined);
+    const adapter = createBrowserPixelAdapter();
+    await expect(adapter.bakeOrientationToJpeg(buildCleanSampleJpeg(), 6)).rejects.toMatchObject({
+      code: 'CANVAS_UNAVAILABLE',
+    });
+  });
+
+  it('bakes orientation, encodes RGBA, and performs fallback encode with OffscreenCanvas', async () => {
+    const sampleOut = buildCleanSampleJpeg();
+    const closeSpy = vi.fn();
+    const transformSpy = vi.fn();
+    const drawImageSpy = vi.fn();
+    const putImageDataSpy = vi.fn();
+
+    class FakeOffscreenCanvas {
+      width: number;
+      height: number;
+      constructor(width: number, height: number) {
+        this.width = width;
+        this.height = height;
+      }
+      getContext() {
+        return {
+          transform: transformSpy,
+          drawImage: drawImageSpy,
+          putImageData: putImageDataSpy,
+        };
+      }
+      convertToBlob() {
+        return Promise.resolve(new Blob([new Uint8Array(sampleOut)], { type: 'image/jpeg' }));
+      }
+    }
+
+    class FakeImageData {
+      data: Uint8ClampedArray;
+      width: number;
+      height: number;
+      constructor(data: Uint8ClampedArray, width: number, height: number) {
+        this.data = data;
+        this.width = width;
+        this.height = height;
+      }
+    }
+
+    vi.stubGlobal('OffscreenCanvas', FakeOffscreenCanvas);
+    vi.stubGlobal('ImageData', FakeImageData);
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn().mockResolvedValue({ width: 16, height: 8, close: closeSpy }),
+    );
+
+    const adapter = createBrowserPixelAdapter();
+    const baked = await adapter.bakeOrientationToJpeg(sampleOut, 6);
+    expect(baked.byteLength).toBeGreaterThan(20);
+    expect(transformSpy).toHaveBeenCalledWith(0, 1, -1, 0, 8, 0);
+    expect(drawImageSpy).toHaveBeenCalledTimes(1);
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+
+    const encodedRgba = await adapter.encodeRgbaToJpeg(new Uint8ClampedArray(16 * 8 * 4), 16, 8);
+    expect(encodedRgba.byteLength).toBeGreaterThan(20);
+    expect(putImageDataSpy).toHaveBeenCalledTimes(1);
+
+    const fallback = await adapter.reencodeFallback(sampleOut, 'image/png');
+    expect(fallback.mime).toBe('image/png');
+    expect(fallback.data.byteLength).toBeGreaterThan(20);
+  });
+
+  it('rejects oversized decoded bitmaps cleanly', async () => {
+    const closeSpy = vi.fn();
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn().mockResolvedValue({ width: 20000, height: 20000, close: closeSpy }),
+    );
+    const adapter = createBrowserPixelAdapter();
+    await expect(adapter.bakeOrientationToJpeg(buildCleanSampleJpeg(), 2)).rejects.toBeInstanceOf(PixelAdapterError);
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('convertHeicToJpeg', () => {
+  it('throws CORRUPT_HEADER when HEIC payload has no decodable frames', async () => {
+    const mockAdapter = {
+      bakeOrientationToJpeg: vi.fn(),
+      encodeRgbaToJpeg: vi.fn(),
+      reencodeFallback: vi.fn(),
+    };
+    await expect(convertHeicToJpeg(new Uint8Array([0, 0, 0, 16, 102, 116, 121, 112]), mockAdapter)).rejects.toMatchObject({
+      code: 'CORRUPT_HEADER',
+    });
+  });
+
+  it('decodes HEIC frame via libheif-js and forwards RGBA to adapter', async () => {
+    const libheifMod = await import('libheif-js/wasm-bundle.js');
+    const freeSpy = vi.fn();
+    vi.spyOn(libheifMod.default, 'HeifDecoder').mockImplementation(
+      class MockHeifDecoder {
+        decode() {
+          return [
+            {
+              get_width: () => 4,
+              get_height: () => 4,
+              display: (
+                imgData: { data: Uint8ClampedArray; width: number; height: number },
+                cb: (d: { data: Uint8ClampedArray; width: number; height: number } | null) => void,
+              ) => {
+                imgData.data.fill(128);
+                cb(imgData);
+              },
+              free: freeSpy,
+            },
+          ];
+        }
+      },
+    );
+
+    const sample = buildCleanSampleJpeg();
+    const encodeRgbaToJpeg = vi.fn().mockResolvedValue(sample);
+    const out = await convertHeicToJpeg(new Uint8Array(24), {
+      bakeOrientationToJpeg: vi.fn(),
+      encodeRgbaToJpeg,
+      reencodeFallback: vi.fn(),
+    });
+
+    expect(out).toEqual(sample);
+    expect(encodeRgbaToJpeg).toHaveBeenCalledWith(expect.any(Uint8ClampedArray), 4, 4);
+    expect(freeSpy).toHaveBeenCalledTimes(1);
+  });
+});

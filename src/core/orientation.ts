@@ -1,0 +1,198 @@
+import type { PixelEncodeAdapter } from './types';
+
+export const MAX_PIXEL_DIMENSION = 16384;
+export const MAX_TOTAL_PIXELS = 100_000_000;
+
+export class PixelAdapterError extends Error {
+  readonly code: 'PIXEL_DIMENSIONS_EXCEEDED' | 'CANVAS_UNAVAILABLE' | 'CORRUPT_HEADER';
+
+  constructor(code: 'PIXEL_DIMENSIONS_EXCEEDED' | 'CANVAS_UNAVAILABLE' | 'CORRUPT_HEADER', message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+export function assertPixelBounds(width: number, height: number): void {
+  if (
+    width <= 0 ||
+    height <= 0 ||
+    width > MAX_PIXEL_DIMENSION ||
+    height > MAX_PIXEL_DIMENSION ||
+    width * height > MAX_TOTAL_PIXELS
+  ) {
+    throw new PixelAdapterError(
+      'PIXEL_DIMENSIONS_EXCEEDED',
+      `Image dimensions ${width}x${height} exceed safe memory limit`,
+    );
+  }
+}
+
+export function getOrientedDimensions(
+  width: number,
+  height: number,
+  orientation: number,
+): { readonly width: number; readonly height: number } {
+  if (orientation >= 5 && orientation <= 8) {
+    return { width: height, height: width };
+  }
+  return { width, height };
+}
+
+export function applyExifOrientationTransform(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  width: number,
+  height: number,
+  orientation: number,
+): void {
+  switch (orientation) {
+    case 2:
+      ctx.transform(-1, 0, 0, 1, width, 0);
+      break;
+    case 3:
+      ctx.transform(-1, 0, 0, -1, width, height);
+      break;
+    case 4:
+      ctx.transform(1, 0, 0, -1, 0, height);
+      break;
+    case 5:
+      ctx.transform(0, 1, 1, 0, 0, 0);
+      break;
+    case 6:
+      ctx.transform(0, 1, -1, 0, height, 0);
+      break;
+    case 7:
+      ctx.transform(0, -1, -1, 0, height, width);
+      break;
+    case 8:
+      ctx.transform(0, -1, 1, 0, 0, width);
+      break;
+    default:
+      break;
+  }
+}
+
+async function blobToUint8Array(blob: Blob): Promise<Uint8Array> {
+  if (typeof blob.arrayBuffer === 'function') {
+    return new Uint8Array(await blob.arrayBuffer());
+  }
+  return await new Promise<Uint8Array>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (reader.result instanceof ArrayBuffer) {
+        resolve(new Uint8Array(reader.result));
+      } else {
+        reject(new PixelAdapterError('CANVAS_UNAVAILABLE', 'FileReader did not return ArrayBuffer'));
+      }
+    };
+    reader.onerror = () => {
+      reject(new PixelAdapterError('CANVAS_UNAVAILABLE', 'FileReader failed to read blob'));
+    };
+    reader.readAsArrayBuffer(blob);
+  });
+}
+
+async function encodeCanvas(
+  canvas: OffscreenCanvas | HTMLCanvasElement,
+  mime: 'image/jpeg' | 'image/png',
+  quality: number,
+): Promise<Uint8Array> {
+  if (typeof OffscreenCanvas !== 'undefined' && canvas instanceof OffscreenCanvas) {
+    const blob = await canvas.convertToBlob({ type: mime, quality });
+    return await blobToUint8Array(blob);
+  }
+  if (typeof HTMLCanvasElement !== 'undefined' && canvas instanceof HTMLCanvasElement) {
+    const blob = await new Promise<Blob | null>((resolve) => {
+      canvas.toBlob((b) => {
+        resolve(b);
+      }, mime, quality);
+    });
+    if (!blob) {
+      throw new PixelAdapterError('CANVAS_UNAVAILABLE', 'Canvas failed to encode image blob');
+    }
+    return await blobToUint8Array(blob);
+  }
+  throw new PixelAdapterError('CANVAS_UNAVAILABLE', 'No supported canvas encoder available');
+}
+
+function createCanvasAndContext(
+  width: number,
+  height: number,
+): {
+  canvas: OffscreenCanvas | HTMLCanvasElement;
+  ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
+} {
+  if (typeof OffscreenCanvas !== 'undefined') {
+    const canvas = new OffscreenCanvas(width, height);
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      return { canvas, ctx };
+    }
+  }
+  if (typeof document !== 'undefined') {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      return { canvas, ctx };
+    }
+  }
+  throw new PixelAdapterError('CANVAS_UNAVAILABLE', 'Neither OffscreenCanvas nor HTMLCanvasElement 2D is available');
+}
+
+async function decodeRawBitmap(bytes: Uint8Array, mime: string): Promise<ImageBitmap> {
+  if (typeof createImageBitmap !== 'function') {
+    throw new PixelAdapterError('CANVAS_UNAVAILABLE', 'createImageBitmap is not available in this environment');
+  }
+  const copy = new Uint8Array(bytes);
+  const blob = new Blob([copy], { type: mime });
+  try {
+    return await createImageBitmap(blob, { imageOrientation: 'none' });
+  } catch {
+    return await createImageBitmap(blob);
+  }
+}
+
+export function createBrowserPixelAdapter(): PixelEncodeAdapter {
+  return {
+    async bakeOrientationToJpeg(bytes: Uint8Array, orientation: number): Promise<Uint8Array> {
+      const bitmap = await decodeRawBitmap(bytes, 'image/jpeg');
+      try {
+        assertPixelBounds(bitmap.width, bitmap.height);
+        const target = getOrientedDimensions(bitmap.width, bitmap.height, orientation);
+        const { canvas, ctx } = createCanvasAndContext(target.width, target.height);
+        applyExifOrientationTransform(ctx, bitmap.width, bitmap.height, orientation);
+        ctx.drawImage(bitmap, 0, 0);
+        return await encodeCanvas(canvas, 'image/jpeg', 0.95);
+      } finally {
+        bitmap.close();
+      }
+    },
+
+    async encodeRgbaToJpeg(rgba: Uint8ClampedArray, width: number, height: number): Promise<Uint8Array> {
+      assertPixelBounds(width, height);
+      const { canvas, ctx } = createCanvasAndContext(width, height);
+      const safeRgba = new Uint8ClampedArray(rgba);
+      const imageData = new ImageData(safeRgba, width, height);
+      ctx.putImageData(imageData, 0, 0);
+      return await encodeCanvas(canvas, 'image/jpeg', 0.95);
+    },
+
+    async reencodeFallback(
+      bytes: Uint8Array,
+      sourceMime: string,
+    ): Promise<{ data: Uint8Array; mime: 'image/jpeg' | 'image/png' }> {
+      const bitmap = await decodeRawBitmap(bytes, sourceMime);
+      try {
+        assertPixelBounds(bitmap.width, bitmap.height);
+        const { canvas, ctx } = createCanvasAndContext(bitmap.width, bitmap.height);
+        ctx.drawImage(bitmap, 0, 0);
+        const outMime = sourceMime === 'image/png' ? 'image/png' : 'image/jpeg';
+        const data = await encodeCanvas(canvas, outMime, 0.95);
+        return { data, mime: outMime };
+      } finally {
+        bitmap.close();
+      }
+    },
+  };
+}
