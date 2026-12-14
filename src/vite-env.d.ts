@@ -35,10 +35,12 @@ declare module 'tesseract.js-core/tesseract-core-lstm.js' {
     HEAPU8: Uint8Array;
     _malloc(size: number): number;
     _free(ptr: number): void;
+    destroy?(obj: unknown): void;
   }
 
   export default function createTesseractCore(options?: {
     wasmBinary?: Uint8Array;
+    locateFile?: (path: string, prefix?: string) => string;
     print?: (text: string) => void;
     printErr?: (text: string) => void;
   }): Promise<TesseractCoreInstance>;

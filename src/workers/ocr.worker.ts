@@ -20,6 +20,22 @@ export interface OcrWorkerResponse {
   readonly error?: string;
 }
 
+export const MAX_OCR_PIXELS = 25_000_000;
+
+/**
+ * Emscripten eagerly resolves `wasmBinaryFile` via `locateFile('tesseract-core-lstm.wasm')`
+ * even when `wasmBinary` is supplied inline. Allow only that sentinel name and throw on any
+ * other path so Emscripten can never fall back to network fetches.
+ */
+export function createOcrLocateFile(): (path: string) => string {
+  return (path: string) => {
+    if (path === 'tesseract-core-lstm.wasm') {
+      return '';
+    }
+    throw new Error(`Chặn tải tài nguyên ngoài qua locateFile: ${path}`);
+  };
+}
+
 let cachedCore: Promise<TesseractCoreInstance> | null = null;
 
 async function getOcrCore(): Promise<TesseractCoreInstance> {
@@ -36,6 +52,7 @@ async function getOcrCore(): Promise<TesseractCoreInstance> {
       let wasmBinary: Uint8Array | null = getOcrWasm();
       const core = await createCore({
         wasmBinary,
+        locateFile: createOcrLocateFile(),
         print: () => undefined,
         printErr: () => undefined,
       });
@@ -69,10 +86,28 @@ async function getOcrCore(): Promise<TesseractCoreInstance> {
   return cachedCore;
 }
 
-self.onmessage = async (event: MessageEvent<OcrWorkerRequest>) => {
-  const { id, buffer, width, height } = event.data;
+export async function processOcrRequest(
+  req: OcrWorkerRequest,
+  coreLoader: () => Promise<TesseractCoreInstance> = getOcrCore,
+): Promise<OcrWorkerResponse> {
+  const { id, buffer, width, height } = req;
+  if (!Number.isInteger(width) || width <= 0 || !Number.isInteger(height) || height <= 0) {
+    return { id, ok: false, error: 'Kích thước ảnh OCR không hợp lệ.' };
+  }
+  if (width * height > MAX_OCR_PIXELS) {
+    return {
+      id,
+      ok: false,
+      error: `Ảnh OCR vượt giới hạn an toàn ${MAX_OCR_PIXELS.toLocaleString('en-US')} điểm ảnh.`,
+    };
+  }
+  const expectedBytes = width * height * 4;
+  if (!(buffer instanceof ArrayBuffer) || buffer.byteLength !== expectedBytes) {
+    return { id, ok: false, error: 'Độ dài buffer RGBA không khớp với kích thước ảnh OCR.' };
+  }
+
   try {
-    const core = await getOcrCore();
+    const core = await coreLoader();
     const api = new core.TessBaseAPI();
     let tsv = '';
     const rgba = new Uint8ClampedArray(buffer);
@@ -86,6 +121,7 @@ self.onmessage = async (event: MessageEvent<OcrWorkerRequest>) => {
       if (!imgPtr) {
         throw new Error('Không đủ bộ nhớ WASM cho ảnh OCR.');
       }
+      // Read core.HEAPU8 strictly AFTER _malloc in case WebAssembly.Memory.grow() detached earlier views
       core.HEAPU8.set(rgba, imgPtr);
       api.SetImage(imgPtr, width, height, 4, width * 4);
       api.SetSourceResolution(96);
@@ -93,13 +129,16 @@ self.onmessage = async (event: MessageEvent<OcrWorkerRequest>) => {
       tsv = api.GetTSVText(0);
     } finally {
       if (imgPtr !== 0) {
-        // Zero-fill image buffer inside WASM linear memory before freeing
+        // Re-read core.HEAPU8 in case memory grew during OCR and zero-fill before freeing
         core.HEAPU8.fill(0, imgPtr, imgPtr + rgba.byteLength);
         core._free(imgPtr);
       }
       rgba.fill(0);
       api.Clear();
       api.End();
+      if (typeof core.destroy === 'function') {
+        core.destroy(api);
+      }
     }
 
     const lines = parseTesseractTsvToLines(tsv);
@@ -108,11 +147,16 @@ self.onmessage = async (event: MessageEvent<OcrWorkerRequest>) => {
     const suggestions = detectSensitiveOcrLines(lines, width, height);
     lines.length = 0;
 
-    const okResponse: OcrWorkerResponse = { id, ok: true, suggestions };
-    self.postMessage(okResponse);
+    return { id, ok: true, suggestions };
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Lỗi không xác định khi chạy OCR cục bộ';
-    const errResponse: OcrWorkerResponse = { id, ok: false, error: message };
-    self.postMessage(errResponse);
+    return { id, ok: false, error: message };
   }
-};
+}
+
+if (typeof self !== 'undefined' && typeof self.postMessage === 'function') {
+  self.onmessage = async (event: MessageEvent<OcrWorkerRequest>) => {
+    const response = await processOcrRequest(event.data);
+    self.postMessage(response);
+  };
+}

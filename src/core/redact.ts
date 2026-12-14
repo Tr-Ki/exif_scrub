@@ -108,7 +108,7 @@ export async function redactAndCleanImage(
   sourceBytes: Uint8Array,
   sourceFormat: 'jpeg' | 'png' | 'webp',
   regions: readonly RedactionRegion[],
-  options: CleanOptions,
+  _options: CleanOptions,
   adapter: PixelEncodeAdapter,
 ): Promise<CleanOutcome> {
   if (regions.length === 0) {
@@ -128,13 +128,19 @@ export async function redactAndCleanImage(
 
   try {
     const beforeInspect = await inspectImageMetadata(sourceBytes, sourceFormat);
-    const encoded = await adapter.redactImageToBuffer(sourceBytes, formatToMime(sourceFormat), regions);
+    const encoded = await adapter.redactImageToBuffer(
+      sourceBytes,
+      formatToMime(sourceFormat),
+      regions,
+      beforeInspect.orientation,
+    );
     const outFormat: 'jpeg' | 'png' = encoded.mime === 'image/png' ? 'png' : 'jpeg';
 
+    // Always strip browser-generated ICC profiles on re-encoded redacted images regardless of user option
     const stripped =
       outFormat === 'png'
         ? stripPngMetadata(encoded.data, { stripIccProfile: true })
-        : stripJpegMetadata(encoded.data, { stripIccProfile: options.stripIccProfile });
+        : stripJpegMetadata(encoded.data, { stripIccProfile: true });
 
     if (!stripped.ok) {
       return { ok: false, code: 'CORRUPT_HEADER', detail: stripped.reason };

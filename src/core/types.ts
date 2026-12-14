@@ -127,5 +127,6 @@ export interface PixelEncodeAdapter {
     bytes: Uint8Array,
     sourceMime: string,
     regions: readonly PixelRedactRegion[],
+    orientation?: number,
   ): Promise<{ data: Uint8Array; mime: 'image/jpeg' | 'image/png' }>;
 }

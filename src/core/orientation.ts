@@ -275,6 +275,39 @@ function disposeCanvas(canvas: OffscreenCanvas | HTMLCanvasElement): void {
   canvas.height = 0;
 }
 
+function createOrientedCanvas(
+  bitmap: ImageBitmap,
+  coded: { readonly width: number; readonly height: number } | null,
+  orientation: number,
+): {
+  canvas: OffscreenCanvas | HTMLCanvasElement;
+  ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
+  width: number;
+  height: number;
+} {
+  assertPixelBounds(bitmap.width, bitmap.height);
+  const browserDidNotRotate =
+    coded !== null &&
+    orientation >= 5 &&
+    orientation <= 8 &&
+    coded.width !== coded.height &&
+    bitmap.width === coded.width &&
+    bitmap.height === coded.height;
+
+  if (browserDidNotRotate) {
+    const target = getOrientedDimensions(bitmap.width, bitmap.height, orientation);
+    assertPixelBounds(target.width, target.height);
+    const created = createCanvasAndContext(target.width, target.height);
+    applyExifOrientationTransform(created.ctx, bitmap.width, bitmap.height, orientation);
+    created.ctx.drawImage(bitmap, 0, 0);
+    return { ...created, width: target.width, height: target.height };
+  }
+
+  const created = createCanvasAndContext(bitmap.width, bitmap.height);
+  created.ctx.drawImage(bitmap, 0, 0);
+  return { ...created, width: bitmap.width, height: bitmap.height };
+}
+
 export function createBrowserPixelAdapter(): PixelEncodeAdapter {
   return {
     async bakeOrientationToJpeg(bytes: Uint8Array, orientation: number): Promise<Uint8Array> {
@@ -283,28 +316,9 @@ export function createBrowserPixelAdapter(): PixelEncodeAdapter {
       const bitmap = await decodeAutoOrientedBitmap(bytes, 'image/jpeg');
       let canvas: OffscreenCanvas | HTMLCanvasElement | undefined;
       try {
-        assertPixelBounds(bitmap.width, bitmap.height);
-        const browserDidNotRotate =
-          coded !== null &&
-          orientation >= 5 &&
-          orientation <= 8 &&
-          coded.width !== coded.height &&
-          bitmap.width === coded.width &&
-          bitmap.height === coded.height;
-
-        if (browserDidNotRotate) {
-          const target = getOrientedDimensions(bitmap.width, bitmap.height, orientation);
-          const created = createCanvasAndContext(target.width, target.height);
-          canvas = created.canvas;
-          applyExifOrientationTransform(created.ctx, bitmap.width, bitmap.height, orientation);
-          created.ctx.drawImage(bitmap, 0, 0);
-          return await encodeCanvas(created.canvas, 'image/jpeg', 0.95);
-        }
-
-        const created = createCanvasAndContext(bitmap.width, bitmap.height);
-        canvas = created.canvas;
-        created.ctx.drawImage(bitmap, 0, 0);
-        return await encodeCanvas(created.canvas, 'image/jpeg', 0.95);
+        const oriented = createOrientedCanvas(bitmap, coded, orientation);
+        canvas = oriented.canvas;
+        return await encodeCanvas(canvas, 'image/jpeg', 0.95);
       } finally {
         bitmap.close();
         if (canvas) {
@@ -354,20 +368,24 @@ export function createBrowserPixelAdapter(): PixelEncodeAdapter {
       bytes: Uint8Array,
       sourceMime: string,
       regions: readonly PixelRedactRegion[],
+      orientation = 1,
     ): Promise<{ data: Uint8Array; mime: 'image/jpeg' | 'image/png' }> {
       assertHeaderBoundsBeforeDecode(bytes, sourceMime);
+      const coded = sourceMime === 'image/jpeg' ? readJpegSofDimensions(bytes) : null;
       const bitmap = await decodeAutoOrientedBitmap(bytes, sourceMime);
       let canvas: OffscreenCanvas | HTMLCanvasElement | undefined;
       try {
-        assertPixelBounds(bitmap.width, bitmap.height);
-        const created = createCanvasAndContext(bitmap.width, bitmap.height);
-        canvas = created.canvas;
-        created.ctx.drawImage(bitmap, 0, 0);
-        const imageData = created.ctx.getImageData(0, 0, bitmap.width, bitmap.height);
-        applyRedactionsToRgba(imageData.data, bitmap.width, bitmap.height, regions);
-        created.ctx.putImageData(imageData, 0, 0);
+        const oriented = createOrientedCanvas(bitmap, coded, orientation);
+        canvas = oriented.canvas;
+        // Reset transform before getImageData/putImageData so redaction operates in device-pixel canvas space
+        if (typeof oriented.ctx.setTransform === 'function') {
+          oriented.ctx.setTransform(1, 0, 0, 1, 0, 0);
+        }
+        const imageData = oriented.ctx.getImageData(0, 0, oriented.width, oriented.height);
+        applyRedactionsToRgba(imageData.data, oriented.width, oriented.height, regions);
+        oriented.ctx.putImageData(imageData, 0, 0);
         const outMime = sourceMime === 'image/png' || sourceMime === 'image/webp' ? 'image/png' : 'image/jpeg';
-        const data = await encodeCanvas(created.canvas, outMime, 0.95);
+        const data = await encodeCanvas(canvas, outMime, 0.95);
         return { data, mime: outMime };
       } finally {
         bitmap.close();

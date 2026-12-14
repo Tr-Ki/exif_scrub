@@ -1,5 +1,6 @@
 import exifr from 'exifr';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createBrowserPixelAdapter } from '../../src/core/orientation';
 import { applyRedactionsToRgba, redactAndCleanImage, type RedactionRegion } from '../../src/core/redact';
 import type { PixelEncodeAdapter } from '../../src/core/types';
 import { buildBaselineGrayJpegBody, createSyntheticJpeg } from '../fixtures/generate-fixtures';
@@ -178,5 +179,88 @@ describe('manual pixel redaction (blackout & large-block pixelate)', () => {
     expect(rgba[blackCellIdx + 1]).toBe(0);
     expect(rgba[blackCellIdx + 2]).toBe(0);
     expect(rgba[blackCellIdx + 3]).toBe(255);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('always strips ICC profile on redacted JPEG even when stripIccProfile option is false', async () => {
+    const dirtyJpeg = createSyntheticJpeg({ orientation: 1, includeIcc: true });
+    const jpegWithIcc = createSyntheticJpeg({ orientation: 1, includeIcc: true });
+    const adapter: PixelEncodeAdapter = {
+      bakeOrientationToJpeg: vi.fn(),
+      encodeRgbaToJpeg: vi.fn(),
+      reencodeFallback: vi.fn(),
+      redactImageToBuffer: vi.fn().mockResolvedValue({ data: jpegWithIcc, mime: 'image/jpeg' as const }),
+    };
+
+    const res = await redactAndCleanImage(
+      dirtyJpeg,
+      'jpeg',
+      [{ x: 0, y: 0, width: 4, height: 4, mode: 'blackout' }],
+      { stripIccProfile: false },
+      adapter,
+    );
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.stripReport.keptIccProfile).toBe(false);
+    const raw = new TextDecoder('latin1').decode(res.data);
+    expect(raw).not.toContain('ICC_PROFILE');
+  });
+
+  it('applies browserDidNotRotate guard in redactImageToBuffer when JPEG has Orientation > 1', async () => {
+    const orientedJpeg = createSyntheticJpeg({ orientation: 6, includeThumbnail: false });
+    const sampleOut = buildCleanSampleJpeg();
+    const transformSpy = vi.fn();
+    const drawImageSpy = vi.fn();
+    const closeSpy = vi.fn();
+    const putImageDataSpy = vi.fn();
+
+    class FakeOffscreenCanvas {
+      width: number;
+      height: number;
+      constructor(width: number, height: number) {
+        this.width = width;
+        this.height = height;
+      }
+      getContext() {
+        return {
+          transform: transformSpy,
+          drawImage: drawImageSpy,
+          getImageData: (_x: number, _y: number, w: number, h: number) => ({
+            data: new Uint8ClampedArray(w * h * 4).fill(200),
+            width: w,
+            height: h,
+          }),
+          putImageData: putImageDataSpy,
+        };
+      }
+      convertToBlob() {
+        return Promise.resolve(new Blob([new Uint8Array(sampleOut)], { type: 'image/jpeg' }));
+      }
+    }
+
+    vi.stubGlobal('OffscreenCanvas', FakeOffscreenCanvas);
+    vi.stubGlobal(
+      'createImageBitmap',
+      // Unrotated SOF0 dimensions in createSyntheticJpeg are 16x8 (2x1 MCUs); returning 16x8 simulates browser ignoring EXIF orientation
+      vi.fn().mockResolvedValue({ width: 16, height: 8, close: closeSpy }),
+    );
+
+    const adapter = createBrowserPixelAdapter();
+    const res = await redactAndCleanImage(
+      orientedJpeg,
+      'jpeg',
+      [{ x: 0, y: 0, width: 4, height: 4, mode: 'blackout' }],
+      { stripIccProfile: true },
+      adapter,
+    );
+
+    expect(res.ok).toBe(true);
+    // Must rotate 16x8 -> 8x16 using Orientation 6 transform (0, 1, -1, 0, height=8, 0) BEFORE drawing & redacting
+    expect(transformSpy).toHaveBeenCalledWith(0, 1, -1, 0, 8, 0);
   });
 });
