@@ -4,6 +4,12 @@ Công cụ web tĩnh chạy **100% trên trình duyệt** giúp người dùng V
 
 > **Trạng thái:** Hoàn thành **Giai đoạn 1 & Giai đoạn 2** (Che vùng thủ công + Làm sạch PDF + Gợi ý QR/OCR cục bộ `vie+eng`) — toàn bộ unit tests, độ phủ code, `exiftool-vendored`, bundle budget, Playwright E2E Network/A11y/Redaction/PDF/OCR đều pass.
 
+## Trải nghiệm trực tiếp (Live Demo)
+
+- **Web App (Vercel Production):** https://exif-scrub.vercel.app
+- Mọi thao tác xử lý ảnh, che vùng nhạy cảm, xóa metadata PDF và quét QR/OCR đều chạy **100% cục bộ trên trình duyệt** dưới bộ HTTP security headers trong [`vercel.json`](vercel.json) (`Content-Security-Policy` khóa `connect-src 'none'`, `frame-ancestors 'none'`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`).
+- Bạn có thể mở `DevTools -> tab Network` ngay trên link demo để tự xác nhận **không có bất kỳ request nào mang dữ liệu ảnh hay văn bản OCR ra ngoài**.
+
 ---
 
 ## Mục tiêu & Tính năng Giai đoạn 1
