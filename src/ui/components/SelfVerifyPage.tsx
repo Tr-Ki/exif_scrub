@@ -92,6 +92,13 @@ export function SelfVerifyPage(): JSX.Element {
               Để kiểm tra CSP đầy đủ từ máy chủ, bấm vào dòng request HTML đầu tiên trong tab Network → xem mục{' '}
               <strong>Response Headers</strong> → đối chiếu dòng <code>Content-Security-Policy</code>.
             </li>
+            <li>
+              <strong>Phạm vi chạy ngoại tuyến (PWA):</strong> Sau lần mở trang đầu tiên, làm sạch{' '}
+              <code>JPEG/PNG/WebP</code> và che vùng thủ công luôn chạy offline; các tính năng tải theo nhu cầu (
+              <code>PDF</code>, <code>HEIC</code>, <code>jsQR</code> dự phòng, <code>OCR vie+eng</code>) được giữ trong
+              Cache Storage cho lần dùng offline tiếp theo chỉ sau khi bạn đã bật ít nhất 1 lần lúc có mạng (
+              <code>/sw.js</code> dùng <code>Cache-Control: no-cache</code> và tự xóa cache phiên bản build cũ).
+            </li>
           </ol>
         </article>
 

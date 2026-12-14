@@ -27,7 +27,8 @@ test('Threat Model and Self-Verification pages render honestly, expose meta CSP,
   await page.getByRole('button', { name: 'Mô hình mối đe dọa' }).click();
   await expect(page.getByRole('heading', { name: /Mô hình mối đe dọa/ })).toBeVisible();
   await expect(page.getByText(/Chữ ký số & Biểu mẫu PDF/)).toBeVisible();
-  await expect(page.getByText(/Nội dung chữ & ảnh hiển thị bên trong trang PDF/)).toBeVisible();
+  await expect(page.getByText(/Nội dung chữ, ảnh & tên font nhúng trong trang PDF/)).toBeVisible();
+  await expect(page.getByText(/PDF nén kiểu zip-bomb/)).toBeVisible();
 
   const axeThreat = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
   expect(axeThreat.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious')).toEqual([]);
@@ -37,6 +38,7 @@ test('Threat Model and Self-Verification pages render honestly, expose meta CSP,
   await expect(page.getByRole('heading', { name: /Tự kiểm chứng/ })).toBeVisible();
   await expect(page.getByText(/Thẻ <meta> CSP hiện hành đang khóa connect-src 'none'/)).toBeVisible();
   await expect(page.getByText(/Giới hạn kỹ thuật của <meta> CSP so với HTTP Header/)).toBeVisible();
+  await expect(page.getByText(/Phạm vi chạy ngoại tuyến \(PWA\)/)).toBeVisible();
 
   const axeVerifyLight = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])

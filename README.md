@@ -101,6 +101,7 @@ npm run check:full
   3. **EXIF `Orientation` bên trong PNG/WebP:** Hiện tại cơ chế tự động bake góc xoay vào pixel trước khi xóa EXIF mới áp dụng cho **JPEG**; nếu tệp PNG (`eXIf`) hoặc WebP (`EXIF`) có cờ `Orientation ≠ 1`, việc xóa chunk EXIF có thể làm ảnh hiển thị theo hướng pixel thô chưa xoay.
   4. **Hồ sơ màu ICC tùy chọn (với ảnh không che vùng):** Nếu người dùng tắt tùy chọn *"Xóa luôn hồ sơ màu ICC"*, chunk ICC (đã kiểm tra danh sách trắng sRGB/Display P3) sẽ được giữ lại khi làm sạch ảnh thông thường; riêng ảnh đi qua quy trình che vùng pixel luôn ép xóa ICC.
   5. **Ngưỡng bộ nhớ & PDF nén kiểu zip-bomb / tên font PDF:** Ảnh trên 25 MB được xử lý tuần tự (concurrency = 1) và từ chối an toàn nếu vượt 100 MB hoặc 100 Megapixel; tuy nhiên PDF nén `/ObjStm` tỉ lệ cực cao dưới 100 MB vẫn có thể gây tốn RAM cục bộ, và tên font/subset nhúng trong PDF không thể loại bỏ nếu không rasterize trang.
+  6. **Gói WASM HEIC phát sinh 2 bản trên đĩa khi build (`~1,402 kB`):** Do Vite đóng gói riêng hai đồ thị bundle cho **Web Worker** (`clean.worker.ts`) và **luồng chính** (`batch.ts` fallback khi Worker thiếu `OffscreenCanvas`), `dist/assets/` chứa hai file `heic-wasm-*.js` (`~701 kB` mỗi file); tuy nhiên trình duyệt người dùng thực tế chỉ tải tối đa **1 bản (`~701 kB` gzip)** theo ngữ cảnh chạy khi xử lý tệp HEIC.
 
 ---
 

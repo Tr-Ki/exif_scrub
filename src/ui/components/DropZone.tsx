@@ -142,8 +142,10 @@ export function DropZone({ onFilesSelected }: DropZoneProps): JSX.Element {
         <div>
           <strong>Cam kết không lưu trữ tệp người dùng:</strong> Ảnh và PDF của bạn chỉ nằm tạm trong RAM của tab này
           và không bao giờ được lưu vào bộ nhớ bền vững hay Cache Storage (mọi bản xem trước bị hủy ngay khi xóa hoặc
-          đóng trang). Bộ nhớ đệm PWA ngoại tuyến chỉ lưu mã tĩnh của ứng dụng (HTML/JS/CSS) và{' '}
-          <strong>không tải trước</strong> gói OCR ~5.7 MB trừ khi bạn chủ động bật.
+          đóng trang). Bộ nhớ đệm PWA ngoại tuyến chỉ lưu mã tĩnh của ứng dụng (HTML/JS/CSS):{' '}
+          <strong>JPEG/PNG/WebP và che vùng thủ công luôn chạy được khi mất mạng</strong> ngay sau lần mở trang đầu
+          tiên; riêng các gói tải chậm (<code>PDF</code>, <code>HEIC</code>, quét <code>QR</code> dự phòng và{' '}
+          <code>OCR ~5.7 MB</code>) chỉ chạy ngoại tuyến sau khi bạn đã kích hoạt chúng ít nhất 1 lần lúc có mạng.
         </div>
       </div>
     </section>

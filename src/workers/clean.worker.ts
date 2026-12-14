@@ -2,7 +2,7 @@ import { cleanImageBuffer } from '../core/clean';
 import { createBrowserPixelAdapter } from '../core/orientation';
 import { detectPdfFormat, isImagePdfPolyglot, POLYGLOT_REJECT_DETAIL } from '../core/pdf-detect';
 import { redactAndCleanImage, type RedactionRegion } from '../core/redact';
-import type { CleanOptions, CleanOutcome } from '../core/types';
+import type { CleanOptions, CleanOutcome, PixelEncodeAdapter } from '../core/types';
 
 export type WorkerCleanRequest =
   | {
@@ -32,9 +32,10 @@ function toOwnedArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   return new Uint8Array(bytes).buffer;
 }
 
-self.onmessage = async (event: MessageEvent<WorkerCleanRequest>) => {
-  const req = event.data;
-  const adapter = createBrowserPixelAdapter();
+export async function handleCleanWorkerRequest(
+  req: WorkerCleanRequest,
+  adapter: PixelEncodeAdapter = createBrowserPixelAdapter(),
+): Promise<{ response: WorkerCleanResponse; transferables: Transferable[] }> {
   const bytes = new Uint8Array(req.buffer);
   let outcome: CleanOutcome;
   try {
@@ -74,10 +75,16 @@ self.onmessage = async (event: MessageEvent<WorkerCleanRequest>) => {
         },
       },
     };
-    self.postMessage(response, transferables);
-    return;
+    return { response, transferables };
   }
 
   const response: WorkerCleanResponse = { id: req.id, outcome };
-  self.postMessage(response);
-};
+  return { response, transferables };
+}
+
+if (typeof self !== 'undefined' && typeof self.postMessage === 'function') {
+  self.onmessage = async (event: MessageEvent<WorkerCleanRequest>) => {
+    const { response, transferables } = await handleCleanWorkerRequest(event.data);
+    self.postMessage(response, transferables);
+  };
+}
