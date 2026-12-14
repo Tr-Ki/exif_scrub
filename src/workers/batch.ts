@@ -1,5 +1,6 @@
 import { cleanImageBuffer, LARGE_FILE_WARN_BYTES, MAX_FILE_BYTES } from '../core/clean';
 import { createBrowserPixelAdapter } from '../core/orientation';
+import { detectPdfFormat } from '../core/pdf-detect';
 import { redactAndCleanImage, type RedactionRegion } from '../core/redact';
 import type { CleanErrorCode, CleanOptions, CleanOutcome, CleanSuccess } from '../core/types';
 import type { WorkerCleanRequest, WorkerCleanResponse } from './clean.worker';
@@ -227,6 +228,10 @@ export class BatchProcessor {
   private async runInWorkerOrDirect(id: string, bytes: Uint8Array, options: CleanOptions): Promise<CleanOutcome> {
     const worker = this.ensureWorker();
     if (!worker) {
+      if (detectPdfFormat(bytes)) {
+        const { cleanPdfBuffer } = await import('../core/pdf');
+        return await cleanPdfBuffer(bytes);
+      }
       return await cleanImageBuffer(bytes, options, createBrowserPixelAdapter());
     }
 
@@ -314,6 +319,9 @@ export class BatchProcessor {
 
     const sourceBytes = item.result.data;
     const sourceFormat = item.result.outputFormat;
+    if (sourceFormat === 'pdf') {
+      return;
+    }
     const originalBeforeInspect = item.result.beforeInspect;
     const previousRemoved = item.result.stripReport.removedMarkers;
 

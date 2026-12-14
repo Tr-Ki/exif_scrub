@@ -42,9 +42,13 @@ export function FileCard({ item, onRemove, onApplyRedaction }: FileCardProps): J
               href={item.afterUrl}
               download={item.result.randomName}
               class="btn btn-primary btn-sm"
-              aria-label={`Tải ảnh sạch ${item.result.randomName}`}
+              aria-label={
+                item.result.outputFormat === 'pdf'
+                  ? `Tải PDF sạch ${item.result.randomName}`
+                  : `Tải ảnh sạch ${item.result.randomName}`
+              }
             >
-              Tải ảnh sạch
+              {item.result.outputFormat === 'pdf' ? 'Tải PDF sạch' : 'Tải ảnh sạch'}
             </a>
           ) : null}
           <button
@@ -84,19 +88,21 @@ export function FileCard({ item, onRemove, onApplyRedaction }: FileCardProps): J
                 setActiveTab('exposure');
               }}
             >
-              Ảnh đang để lộ gì ({item.result.beforeInspect.totalFieldCount})
+              {item.result.outputFormat === 'pdf' ? 'PDF đang để lộ gì' : 'Ảnh đang để lộ gì'} ({item.result.beforeInspect.totalFieldCount})
             </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'redact'}
-              class={activeTab === 'redact' ? 'btn btn-primary btn-sm' : 'btn btn-sm'}
-              onClick={() => {
-                setActiveTab('redact');
-              }}
-            >
-              Che vùng nhạy cảm
-            </button>
+            {item.result.outputFormat !== 'pdf' ? (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'redact'}
+                class={activeTab === 'redact' ? 'btn btn-primary btn-sm' : 'btn btn-sm'}
+                onClick={() => {
+                  setActiveTab('redact');
+                }}
+              >
+                Che vùng nhạy cảm
+              </button>
+            ) : null}
             <button
               type="button"
               role="tab"
@@ -112,7 +118,7 @@ export function FileCard({ item, onRemove, onApplyRedaction }: FileCardProps): J
 
           {activeTab === 'exposure' ? (
             <ExposureTable inspect={item.result.beforeInspect} thumbnailUrl={item.thumbnailUrl} />
-          ) : activeTab === 'redact' && item.afterUrl ? (
+          ) : activeTab === 'redact' && item.result.outputFormat !== 'pdf' && item.afterUrl ? (
             <RedactionEditor
               afterUrl={item.afterUrl}
               filename={item.result.randomName}

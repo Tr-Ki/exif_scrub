@@ -1,4 +1,4 @@
-import type { ImageFormat } from './types';
+import type { ImageFormat, SupportedImageFormat } from './types';
 
 const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
@@ -22,7 +22,7 @@ function readAscii(bytes: Uint8Array, start: number, len: number): string {
 /**
  * Sniffs actual image format from magic bytes rather than trusting file extensions.
  */
-export function detectImageFormat(bytes: Uint8Array): ImageFormat | null {
+export function detectImageFormat(bytes: Uint8Array): SupportedImageFormat | null {
   if (bytes.length < 12) {
     return null;
   }
@@ -75,7 +75,9 @@ export function formatToExtension(format: 'jpeg' | 'png' | 'webp'): 'jpg' | 'png
   return format;
 }
 
-export function formatToMime(format: ImageFormat): 'image/jpeg' | 'image/png' | 'image/webp' | 'image/heic' {
+export function formatToMime(
+  format: ImageFormat,
+): 'image/jpeg' | 'image/png' | 'image/webp' | 'image/heic' | 'application/pdf' {
   switch (format) {
     case 'jpeg':
       return 'image/jpeg';
@@ -85,5 +87,7 @@ export function formatToMime(format: ImageFormat): 'image/jpeg' | 'image/png' | 
       return 'image/webp';
     case 'heic':
       return 'image/heic';
+    case 'pdf':
+      return 'application/pdf';
   }
 }

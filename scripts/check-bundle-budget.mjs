@@ -20,9 +20,8 @@ for (const file of files) {
   if (!file.endsWith('.js') && !file.endsWith('.css')) {
     continue;
   }
-  // Exclude lazy-loaded WASM/HEIC chunks and worker-only heavy chunks?
-  // Note: Worker JS is core Phase 1 except lazy heic-wasm chunk.
-  if (file.includes('heic-wasm') || file.includes('wasm-bundle')) {
+  // Exclude lazy-loaded WASM/HEIC/PDF chunks loaded only on demand via dynamic import()
+  if (file.includes('heic-wasm') || file.includes('wasm-bundle') || file.includes('pdf-lazy')) {
     const rawSize = statSync(join(ASSETS_DIR, file)).size;
     breakdown.push({ file, gzipBytes: gzipSync(readFileSync(join(ASSETS_DIR, file))).length, rawBytes: rawSize, lazy: true });
     continue;

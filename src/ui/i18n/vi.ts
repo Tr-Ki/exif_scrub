@@ -24,11 +24,11 @@ export function riskLabelVi(risk: RiskLevel): string {
 export function errorMessageVi(code: CleanErrorCode, detail: string): string {
   switch (code) {
     case 'UNSUPPORTED_FORMAT':
-      return 'Định dạng tệp không được hỗ trợ. Vui lòng chọn ảnh JPEG, PNG, WebP hoặc HEIC/HEIF.';
+      return 'Định dạng tệp không được hỗ trợ. Vui lòng chọn ảnh JPEG, PNG, WebP, HEIC/HEIF hoặc PDF.';
     case 'CORRUPT_HEADER':
-      return `Tệp ảnh có vẻ bị hỏng hoặc cấu trúc không hợp lệ (${detail}).`;
+      return `Tệp có vẻ bị hỏng hoặc cấu trúc không hợp lệ (${detail}).`;
     case 'FILE_TOO_LARGE':
-      return 'Ảnh vượt quá giới hạn an toàn 100 MB nên không thể xử lý trên trình duyệt.';
+      return 'Tệp vượt quá giới hạn an toàn 100 MB nên không thể xử lý trên trình duyệt.';
     case 'PIXEL_DIMENSIONS_EXCEEDED':
       return 'Độ phân giải ảnh quá lớn (vượt 100 Megapixel), có thể gây tràn bộ nhớ thiết bị.';
     case 'HEIC_DECODE_FAILED':

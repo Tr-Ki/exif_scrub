@@ -22,6 +22,9 @@ const SENSITIVE_TAG_PATTERNS = [
   /^XMP/i,
   /^IPTC/i,
   /^Author$/i,
+  /^Title$/i,
+  /^Subject$/i,
+  /^Keywords$/i,
 ];
 
 function findSensitiveTags(tags) {
@@ -47,7 +50,9 @@ try {
     stdin: {
       contents: `
         export { cleanImageBuffer } from './src/core/clean.ts';
+        export { cleanPdfBuffer } from './src/core/pdf.ts';
         export { createSyntheticJpeg, createSyntheticPng, createSyntheticWebp } from './tests/fixtures/generate-fixtures.ts';
+        export { createSyntheticDirtyPdf } from './tests/fixtures/generate-pdf-fixtures.ts';
       `,
       resolveDir: process.cwd(),
       loader: 'ts',
@@ -102,6 +107,13 @@ try {
       }),
       options: { stripIccProfile: true },
     },
+    {
+      name: 'pdf-stripped-hostile',
+      ext: 'pdf',
+      input: await mod.createSyntheticDirtyPdf(),
+      options: { stripIccProfile: true },
+      isPdf: true,
+    },
   ];
 
   for (const tc of cases) {
@@ -116,7 +128,7 @@ try {
       throw new Error(`[${tc.name}] Calibration failed: exiftool found 0 sensitive tags in synthetic input`);
     }
 
-    const result = await mod.cleanImageBuffer(tc.input, tc.options);
+    const result = tc.isPdf ? await mod.cleanPdfBuffer(tc.input) : await mod.cleanImageBuffer(tc.input, tc.options);
     if (!result.ok) {
       throw new Error(`[${tc.name}] cleanImageBuffer failed: ${result.code} ${result.detail}`);
     }

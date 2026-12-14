@@ -47,13 +47,13 @@ export function DropZone({ onFilesSelected }: DropZoneProps): JSX.Element {
           handleFileList(e.dataTransfer?.files ?? null);
         }}
       >
-        <p class="dropzone-title">Kéo thả ảnh vào đây hoặc bấm để chọn nhiều tệp</p>
+        <p class="dropzone-title">Kéo thả ảnh hoặc PDF vào đây, hoặc bấm để chọn nhiều tệp</p>
         <p class="dropzone-meta">
-          Hỗ trợ JPEG, PNG, WebP, HEIC/HEIF · Xử lý ảnh lớn 20MB+ trong Web Worker (giới hạn an toàn 100MB/ảnh) ·
+          Hỗ trợ JPEG, PNG, WebP, HEIC/HEIF và PDF · Xử lý tệp lớn 20MB+ trong Web Worker (giới hạn an toàn 100MB/tệp) ·
           Tên tệp tải về được tạo ngẫu nhiên để không lộ tên gốc.
         </p>
         <span class="btn btn-primary" aria-hidden="true">
-          Chọn ảnh từ thiết bị
+          Chọn tệp từ thiết bị
         </span>
       </div>
 
@@ -63,8 +63,8 @@ export function DropZone({ onFilesSelected }: DropZoneProps): JSX.Element {
         multiple
         tabIndex={-1}
         class="sr-only"
-        aria-label="Chọn nhiều tệp ảnh"
-        accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif"
+        aria-label="Chọn nhiều tệp ảnh hoặc PDF"
+        accept="image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,.pdf"
         onChange={(e) => {
           handleFileList(e.currentTarget.files);
           e.currentTarget.value = '';

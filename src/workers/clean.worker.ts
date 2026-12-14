@@ -1,5 +1,6 @@
 import { cleanImageBuffer } from '../core/clean';
 import { createBrowserPixelAdapter } from '../core/orientation';
+import { detectPdfFormat } from '../core/pdf-detect';
 import { redactAndCleanImage, type RedactionRegion } from '../core/redact';
 import type { CleanOptions, CleanOutcome } from '../core/types';
 
@@ -34,10 +35,16 @@ function toOwnedArrayBuffer(bytes: Uint8Array): ArrayBuffer {
 self.onmessage = async (event: MessageEvent<WorkerCleanRequest>) => {
   const req = event.data;
   const adapter = createBrowserPixelAdapter();
-  const outcome =
-    req.action === 'redact'
-      ? await redactAndCleanImage(new Uint8Array(req.buffer), req.sourceFormat, req.regions, req.options, adapter)
-      : await cleanImageBuffer(new Uint8Array(req.buffer), req.options, adapter);
+  const bytes = new Uint8Array(req.buffer);
+  let outcome: CleanOutcome;
+  if (req.action === 'redact') {
+    outcome = await redactAndCleanImage(bytes, req.sourceFormat, req.regions, req.options, adapter);
+  } else if (detectPdfFormat(bytes)) {
+    const { cleanPdfBuffer } = await import('../core/pdf');
+    outcome = await cleanPdfBuffer(bytes);
+  } else {
+    outcome = await cleanImageBuffer(bytes, req.options, adapter);
+  }
 
   const transferables: Transferable[] = [];
   if (outcome.ok) {

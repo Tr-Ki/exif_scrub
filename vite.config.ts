@@ -21,6 +21,25 @@ export default defineConfig({
   ],
   worker: {
     format: 'es',
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('libheif-js')) {
+            return 'heic-wasm';
+          }
+          if (
+            id.includes('pdf-lib') ||
+            id.includes('@pdf-lib') ||
+            id.includes('pako') ||
+            id.includes('src/core/pdf.ts') ||
+            id.includes('src\\core\\pdf.ts')
+          ) {
+            return 'pdf-lazy';
+          }
+          return undefined;
+        },
+      },
+    },
   },
   build: {
     target: 'es2022',
@@ -30,6 +49,15 @@ export default defineConfig({
         manualChunks(id) {
           if (id.includes('libheif-js')) {
             return 'heic-wasm';
+          }
+          if (
+            id.includes('pdf-lib') ||
+            id.includes('@pdf-lib') ||
+            id.includes('pako') ||
+            id.includes('src/core/pdf.ts') ||
+            id.includes('src\\core\\pdf.ts')
+          ) {
+            return 'pdf-lazy';
           }
           return undefined;
         },

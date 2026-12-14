@@ -27,7 +27,11 @@ export function CompareView({
       <div class="compare-grid">
         <div class="compare-pane">
           <h4 class="compare-pane-title">Trước (Tệp gốc)</h4>
-          {beforeUrl ? (
+          {result.outputFormat === 'pdf' ? (
+            <div class="notice-box" role="status">
+              Tài liệu PDF gốc ({result.beforeInspect.pageCount ?? 0} trang) chứa từ điển Info, XMP hoặc lịch sử sửa đổi.
+            </div>
+          ) : beforeUrl ? (
             <img src={beforeUrl} alt={`Ảnh gốc ${originalName}`} class="compare-img" />
           ) : (
             <div class="notice-box" role="status">
@@ -50,8 +54,12 @@ export function CompareView({
         </div>
 
         <div class="compare-pane">
-          <h4 class="compare-pane-title">Sau (Ảnh sạch sẵn sàng tải lên)</h4>
-          {afterUrl ? (
+          <h4 class="compare-pane-title">Sau (Tệp sạch sẵn sàng tải lên)</h4>
+          {result.outputFormat === 'pdf' ? (
+            <div class="notice-box" role="status">
+              PDF đã được viết lại hoàn toàn ({result.beforeInspect.pageCount ?? 0} trang). Nội dung văn bản và ảnh hiển thị bên trong trang PDF vẫn giữ nguyên; chỉ metadata, XMP, script, tệp đính kèm và lịch sử lưu cũ bị loại bỏ.
+            </div>
+          ) : afterUrl ? (
             <img src={afterUrl} alt={`Ảnh đã xóa metadata ${result.randomName}`} class="compare-img" />
           ) : null}
           <ul class="compare-meta-list">
@@ -87,7 +95,9 @@ export function CompareView({
             : 'notice-box'
         }
       >
-        {reencodeNoticeVi(result.stripReport.reencodeReason, result.stripReport.keptIccProfile)}
+        {result.outputFormat === 'pdf'
+          ? 'PDF được viết lại sang cấu trúc mới hoàn toàn để xóa bỏ mọi phần sửa đổi tăng dần (incremental updates), từ điển Info, XMP, script, tệp đính kèm và ID tệp.'
+          : reencodeNoticeVi(result.stripReport.reencodeReason, result.stripReport.keptIccProfile)}
       </div>
     </div>
   );

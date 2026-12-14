@@ -1,4 +1,6 @@
-export type ImageFormat = 'jpeg' | 'png' | 'webp' | 'heic';
+export type SupportedImageFormat = 'jpeg' | 'png' | 'webp' | 'heic';
+
+export type ImageFormat = SupportedImageFormat | 'pdf';
 
 export type RiskLevel = 'high' | 'medium' | 'low';
 
@@ -12,7 +14,9 @@ export type ExposureCategory =
   | 'software'
   | 'xmp-iptc'
   | 'comment'
-  | 'icc-profile';
+  | 'icc-profile'
+  | 'pdf-security'
+  | 'pdf-structure';
 
 export interface ExposureItem {
   readonly id: string;
@@ -34,6 +38,7 @@ export interface InspectResult {
   readonly deviceFieldCount: number;
   readonly totalFieldCount: number;
   readonly rawMarkersFound: readonly string[];
+  readonly pageCount?: number;
 }
 
 export interface CleanOptions {
@@ -77,8 +82,8 @@ export type CleanErrorCode =
 export interface CleanSuccess {
   readonly ok: true;
   readonly inputFormat: ImageFormat;
-  readonly outputFormat: 'jpeg' | 'png' | 'webp';
-  readonly outputMime: 'image/jpeg' | 'image/png' | 'image/webp';
+  readonly outputFormat: 'jpeg' | 'png' | 'webp' | 'pdf';
+  readonly outputMime: 'image/jpeg' | 'image/png' | 'image/webp' | 'application/pdf';
   readonly data: Uint8Array;
   readonly randomName: string;
   readonly beforeInspect: InspectResult;
