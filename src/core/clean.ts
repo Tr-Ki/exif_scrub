@@ -21,12 +21,12 @@ function mapErrorToOutcome(err: unknown): CleanOutcome {
 }
 
 /**
- * Runs the full CleanShot privacy pipeline on an image buffer:
+ * Runs the full ExifScrub privacy pipeline on an image buffer:
  * 1. Magic-byte sniffing + size guardrails
  * 2. Metadata exposure inspection
- * 3. Format-appropriate cleaning (HEIC decode -> JPEG strip, Orientation bake -> JPEG strip,
- *    lossless binary strip for JPEG/PNG/WebP, or explicit canvas fallback)
- * 4. Post-clean output verification & randomized filename generation
+ * 3. Format-appropriate allowlist cleaning (HEIC decode -> JPEG strip, Orientation bake -> JPEG strip,
+ *    lossless binary allowlist strip for JPEG/PNG/WebP, or explicit canvas fallback)
+ * 4. Fail-closed independent post-clean verification & randomized filename generation
  */
 export async function cleanImageBuffer(
   bytes: Uint8Array,
@@ -53,16 +53,16 @@ export async function cleanImageBuffer(
     };
   }
 
-  const beforeInspect = await inspectImageMetadata(bytes, inputFormat);
-
-  let cleanedData: Uint8Array;
-  let outputFormat: 'jpeg' | 'png' | 'webp';
-  let removedMarkers: readonly string[] = [];
-  let keptIccProfile = false;
-  let reencoded = false;
-  let reencodeReason: ReencodeReason = 'none';
-
   try {
+    const beforeInspect = await inspectImageMetadata(bytes, inputFormat);
+
+    let cleanedData: Uint8Array;
+    let outputFormat: 'jpeg' | 'png' | 'webp';
+    let removedMarkers: readonly string[] = [];
+    let keptIccProfile = false;
+    let reencoded = false;
+    let reencodeReason: ReencodeReason = 'none';
+
     if (inputFormat === 'heic') {
       if (!adapter) {
         return { ok: false, code: 'CANVAS_UNAVAILABLE', detail: 'Thiếu bộ giải mã pixel để chuyển đổi HEIC' };
@@ -74,8 +74,8 @@ export async function cleanImageBuffer(
       }
       cleanedData = stripped.data;
       outputFormat = 'jpeg';
-      removedMarkers = [...beforeInspect.rawMarkersFound, ...stripped.removedMarkers];
-      keptIccProfile = false;
+      removedMarkers = Array.from(new Set([...beforeInspect.rawMarkersFound, ...stripped.removedMarkers]));
+      keptIccProfile = stripped.keptIccProfile;
       reencoded = true;
       reencodeReason = 'heic-convert';
     } else if (inputFormat === 'jpeg' && beforeInspect.orientation > 1) {
@@ -94,7 +94,7 @@ export async function cleanImageBuffer(
       cleanedData = stripped.data;
       outputFormat = 'jpeg';
       removedMarkers = Array.from(new Set([...beforeInspect.rawMarkersFound, ...stripped.removedMarkers]));
-      keptIccProfile = false;
+      keptIccProfile = stripped.keptIccProfile;
       reencoded = true;
       reencodeReason = 'orientation-bake';
     } else {
@@ -131,28 +131,36 @@ export async function cleanImageBuffer(
         return { ok: false, code: 'CORRUPT_HEADER', detail: stripResult.reason };
       }
     }
+
+    const verification = await verifyCleanImage(cleanedData, outputFormat, keptIccProfile);
+    if (!verification.verified) {
+      return {
+        ok: false,
+        code: 'VERIFICATION_FAILED',
+        detail: verification.summaryVi,
+      };
+    }
+
+    const outputMime = outputFormat === 'jpeg' ? 'image/jpeg' : outputFormat === 'png' ? 'image/png' : 'image/webp';
+    const randomName = createRandomFilename(formatToExtension(outputFormat));
+
+    return {
+      ok: true,
+      inputFormat,
+      outputFormat,
+      outputMime,
+      data: cleanedData,
+      randomName,
+      beforeInspect,
+      stripReport: {
+        removedMarkers,
+        keptIccProfile,
+        reencoded,
+        reencodeReason,
+      },
+      verification,
+    };
   } catch (err) {
     return mapErrorToOutcome(err);
   }
-
-  const verification = await verifyCleanImage(cleanedData, outputFormat, keptIccProfile);
-  const outputMime = outputFormat === 'jpeg' ? 'image/jpeg' : outputFormat === 'png' ? 'image/png' : 'image/webp';
-  const randomName = createRandomFilename(formatToExtension(outputFormat));
-
-  return {
-    ok: true,
-    inputFormat,
-    outputFormat,
-    outputMime,
-    data: cleanedData,
-    randomName,
-    beforeInspect,
-    stripReport: {
-      removedMarkers,
-      keptIccProfile,
-      reencoded,
-      reencodeReason,
-    },
-    verification,
-  };
 }

@@ -70,6 +70,7 @@ export type CleanErrorCode =
   | 'PIXEL_DIMENSIONS_EXCEEDED'
   | 'CANVAS_UNAVAILABLE'
   | 'HEIC_DECODE_FAILED'
+  | 'VERIFICATION_FAILED'
   | 'ENCRYPTED_PDF';
 
 export interface CleanSuccess {

@@ -33,6 +33,8 @@ export function errorMessageVi(code: CleanErrorCode, detail: string): string {
       return 'Độ phân giải ảnh quá lớn (vượt 100 Megapixel), có thể gây tràn bộ nhớ thiết bị.';
     case 'HEIC_DECODE_FAILED':
       return 'Không thể giải mã tệp HEIC/HEIF này. Hãy thử ảnh khác hoặc chuyển đổi trước.';
+    case 'VERIFICATION_FAILED':
+      return `Kiểm tra sau làm sạch thất bại (${detail}). Để bảo vệ an toàn, tệp này không được phép tải xuống.`;
     case 'CANVAS_UNAVAILABLE':
       return 'Trình duyệt hiện tại không hỗ trợ vẽ Canvas cần thiết để xoay hoặc chuyển đổi ảnh.';
     case 'ENCRYPTED_PDF':
@@ -47,11 +49,11 @@ export function reencodeNoticeVi(reason: ReencodeReason, keptIcc: boolean): stri
         ? 'Xóa trực tiếp metadata ở cấp byte (không mã hóa lại, giữ nguyên chất lượng ảnh gốc và hồ sơ màu ICC).'
         : 'Xóa trực tiếp metadata ở cấp byte (không mã hóa lại, giữ nguyên 100% chất lượng ảnh gốc).';
     case 'orientation-bake':
-      return 'Ảnh gốc có Orientation bị lệch. CleanShot đã xoay thẳng pixel (JPEG chất lượng 95%) trước khi xóa EXIF để ảnh không bị lật ngược.';
+      return 'Ảnh gốc có Orientation bị lệch. ExifScrub đã xoay thẳng pixel (JPEG chất lượng 95%) trước khi xóa EXIF để ảnh không bị lật ngược.';
     case 'heic-convert':
       return 'Ảnh HEIC/HEIF đã được giải mã cục bộ sang JPEG sạch (chất lượng 95%) và xóa toàn bộ metadata.';
     case 'canvas-fallback':
-      return 'Cấu trúc tệp gốc bị lỗi nhẹ nên CleanShot dùng phương án dự phòng vẽ lại qua Canvas để làm sạch hoàn toàn; chất lượng ảnh có thể giảm nhẹ.';
+      return 'Cấu trúc tệp gốc bị lỗi nhẹ nên ExifScrub dùng phương án dự phòng vẽ lại qua Canvas để làm sạch hoàn toàn; chất lượng ảnh có thể giảm nhẹ.';
     case 'redaction':
       return 'Ảnh đã được tạo mới từ pixel sau khi che vùng nhạy cảm và xóa toàn bộ metadata kèm thumbnail nhúng.';
   }

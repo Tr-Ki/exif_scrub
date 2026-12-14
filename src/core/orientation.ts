@@ -71,6 +71,48 @@ export function readJpegSofDimensions(
   return null;
 }
 
+function readPngHeaderDimensions(bytes: Uint8Array): { readonly width: number; readonly height: number } | null {
+  if (bytes.length < 24 || bytes[0] !== 0x89 || bytes[1] !== 0x50 || bytes[2] !== 0x4e || bytes[3] !== 0x47) {
+    return null;
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (
+    bytes[12] === 0x49 &&
+    bytes[13] === 0x48 &&
+    bytes[14] === 0x44 &&
+    bytes[15] === 0x52
+  ) {
+    return { width: view.getUint32(16, false), height: view.getUint32(20, false) };
+  }
+  return null;
+}
+
+function readWebpHeaderDimensions(bytes: Uint8Array): { readonly width: number; readonly height: number } | null {
+  if (bytes.length < 30) {
+    return null;
+  }
+  if (bytes[12] === 0x56 && bytes[13] === 0x50 && bytes[14] === 0x38 && bytes[15] === 0x58) {
+    const w = 1 + ((bytes[24] ?? 0) | ((bytes[25] ?? 0) << 8) | ((bytes[26] ?? 0) << 16));
+    const h = 1 + ((bytes[27] ?? 0) | ((bytes[28] ?? 0) << 8) | ((bytes[29] ?? 0) << 16));
+    return { width: w, height: h };
+  }
+  return null;
+}
+
+function assertHeaderBoundsBeforeDecode(bytes: Uint8Array, mime: string): void {
+  const dims =
+    mime === 'image/jpeg'
+      ? readJpegSofDimensions(bytes)
+      : mime === 'image/png'
+        ? readPngHeaderDimensions(bytes)
+        : mime === 'image/webp'
+          ? readWebpHeaderDimensions(bytes)
+          : null;
+  if (dims) {
+    assertPixelBounds(dims.width, dims.height);
+  }
+}
+
 export function getOrientedDimensions(
   width: number,
   height: number,
@@ -200,6 +242,7 @@ async function decodeAutoOrientedBitmap(bytes: Uint8Array, mime: string): Promis
 export function createBrowserPixelAdapter(): PixelEncodeAdapter {
   return {
     async bakeOrientationToJpeg(bytes: Uint8Array, orientation: number): Promise<Uint8Array> {
+      assertHeaderBoundsBeforeDecode(bytes, 'image/jpeg');
       const coded = readJpegSofDimensions(bytes);
       const bitmap = await decodeAutoOrientedBitmap(bytes, 'image/jpeg');
       try {
@@ -241,12 +284,14 @@ export function createBrowserPixelAdapter(): PixelEncodeAdapter {
       bytes: Uint8Array,
       sourceMime: string,
     ): Promise<{ data: Uint8Array; mime: 'image/jpeg' | 'image/png' }> {
+      assertHeaderBoundsBeforeDecode(bytes, sourceMime);
       const bitmap = await decodeAutoOrientedBitmap(bytes, sourceMime);
       try {
         assertPixelBounds(bitmap.width, bitmap.height);
         const { canvas, ctx } = createCanvasAndContext(bitmap.width, bitmap.height);
         ctx.drawImage(bitmap, 0, 0);
-        const outMime = sourceMime === 'image/png' ? 'image/png' : 'image/jpeg';
+        // Preserve alpha transparency for both PNG and WebP fallbacks
+        const outMime = sourceMime === 'image/png' || sourceMime === 'image/webp' ? 'image/png' : 'image/jpeg';
         const data = await encodeCanvas(canvas, outMime, 0.95);
         return { data, mime: outMime };
       } finally {

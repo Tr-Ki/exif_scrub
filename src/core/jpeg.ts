@@ -12,6 +12,15 @@ export type LosslessStripResult =
       readonly reason: string;
     };
 
+/**
+ * Why allowlist instead of denylist:
+ * JPEG permits vendor/proprietary metadata in APP3-APP12 (e.g. APP11 JUMBF/C2PA), APP15,
+ * reserved markers (JPG0-JPG13), JFIF/JFXX embedded thumbnails inside APP0, and secondary
+ * MPF/UltraHDR gain-map JPEGs appended after EOI. A denylist fails open whenever a new marker
+ * appears. An allowlist fails closed: only segments strictly needed to decode pixels and color
+ * (plus validated ICC_PROFILE when the user opts to keep ICC) are preserved.
+ */
+
 function startsWithAscii(bytes: Uint8Array, start: number, text: string): boolean {
   if (start + text.length > bytes.length) {
     return false;
@@ -46,9 +55,87 @@ function concatChunks(chunks: readonly Uint8Array[]): Uint8Array {
   return out;
 }
 
+function isSofMarker(marker: number): boolean {
+  return (
+    (marker >= 0xc0 && marker <= 0xc3) ||
+    (marker >= 0xc5 && marker <= 0xc7) ||
+    (marker >= 0xc9 && marker <= 0xcb) ||
+    (marker >= 0xcd && marker <= 0xcf)
+  );
+}
+
+function validateStructuralMarkerLength(marker: number, payload: Uint8Array, segLen: number): boolean {
+  if (isSofMarker(marker)) {
+    const components = payload[5] ?? 0;
+    return segLen >= 8 && components >= 1 && segLen === 8 + 3 * components;
+  }
+  if (marker === 0xdd || marker === 0xdc) {
+    // DRI / DNL
+    return segLen === 4;
+  }
+  if (marker === 0xdf) {
+    // EXP
+    return segLen === 3;
+  }
+  if (marker === 0xde) {
+    // DHP
+    return segLen >= 8;
+  }
+  // DQT (0xDB), DHT (0xC4), DAC (0xCC)
+  return segLen > 2;
+}
+
+function isValidIccSegment(payload: Uint8Array): boolean {
+  if (payload.length < 14 || !startsWithAscii(payload, 0, 'ICC_PROFILE\x00')) {
+    return false;
+  }
+  const seq = payload[12] ?? 0;
+  const total = payload[13] ?? 0;
+  if (seq < 1 || total < 1 || seq > total) {
+    return false;
+  }
+  if (seq === 1 && payload.length >= 54 && !startsWithAscii(payload, 50, 'acsp')) {
+    return false;
+  }
+  return true;
+}
+
+function classifyDroppedMarker(marker: number, payload: Uint8Array): string {
+  if (marker === 0xe1) {
+    if (startsWithAscii(payload, 0, 'Exif\x00\x00')) {
+      return 'APP1 (EXIF)';
+    }
+    if (readAscii(payload, 0, 29).includes('ns.adobe.com/xap')) {
+      return 'APP1 (XMP)';
+    }
+    return 'APP1';
+  }
+  if (marker === 0xe2) {
+    if (startsWithAscii(payload, 0, 'ICC_PROFILE\x00')) {
+      return 'APP2 (ICC)';
+    }
+    if (startsWithAscii(payload, 0, 'MPF\x00')) {
+      return 'APP2 (MPF)';
+    }
+    return 'APP2';
+  }
+  if (marker === 0xeb) {
+    return 'APP11 (JUMBF/C2PA)';
+  }
+  if (marker === 0xed) {
+    return 'APP13 (IPTC)';
+  }
+  if (marker === 0xfe) {
+    return 'COM';
+  }
+  if (marker >= 0xe0 && marker <= 0xef) {
+    return `APP${marker - 0xe0}`;
+  }
+  return `Marker 0x${marker.toString(16).toUpperCase().padStart(2, '0')}`;
+}
+
 /**
- * Losslessly strips metadata segments (APP1 EXIF/XMP, APP13 IPTC, COM, APP2 MPF, non-essential APPn,
- * and optionally APP2 ICC_PROFILE) from a JPEG without re-encoding image scan data.
+ * Losslessly strips non-allowlisted segments from a JPEG without re-encoding image scan data.
  */
 export function stripJpegMetadata(bytes: Uint8Array, options: CleanOptions): LosslessStripResult {
   if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) {
@@ -56,8 +143,11 @@ export function stripJpegMetadata(bytes: Uint8Array, options: CleanOptions): Los
   }
 
   const kept: Uint8Array[] = [new Uint8Array([0xff, 0xd8])];
-  const removedMarkers: string[] = [];
+  const removedMarkers = new Set<string>();
   let keptIccProfile = false;
+  let keptJfif = false;
+  let keptAdobe = false;
+  let sawSof = false;
   let sawSos = false;
   let sawEoi = false;
 
@@ -76,16 +166,29 @@ export function stripJpegMetadata(bytes: Uint8Array, options: CleanOptions): Los
     const marker = bytes[offset] ?? 0;
     offset += 1;
 
-    // EOI
+    // EOI: terminate immediately and drop all trailing bytes (MPF/gain maps/appended EXIF)
     if (marker === 0xd9) {
       kept.push(new Uint8Array([0xff, 0xd9]));
       sawEoi = true;
+      if (offset < bytes.length) {
+        removedMarkers.add('Trailing data after EOI');
+      }
       break;
     }
 
-    // Standalone markers (TEM or RST0..RST7)
-    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
-      kept.push(bytes.subarray(markerStart, offset));
+    // Duplicate SOI or stuffed zero outside scan is malformed
+    if (marker === 0xd8 || marker === 0x00) {
+      return { ok: false, reason: `Invalid marker 0xFF 0x${marker.toString(16).toUpperCase()} outside scan` };
+    }
+
+    // RST0..RST7 must only appear inside SOS scan data
+    if (marker >= 0xd0 && marker <= 0xd7) {
+      return { ok: false, reason: 'Unexpected JPEG restart marker outside SOS scan' };
+    }
+
+    // TEM (0x01) is 0-length; drop without misreading 2 length bytes
+    if (marker === 0x01) {
+      removedMarkers.add('TEM');
       continue;
     }
 
@@ -100,93 +203,131 @@ export function stripJpegMetadata(bytes: Uint8Array, options: CleanOptions): Los
     const segEnd = offset + segLen;
     const payload = bytes.subarray(offset + 2, segEnd);
 
-    // SOS: copy header + entropy-coded scan stream until next unstuffed marker
+    // SOS: require SOF first, validate SOS header length (6 + 2*Ns), copy scan stream until next marker
     if (marker === 0xda) {
+      const ns = payload[0] ?? 0;
+      if (!sawSof || segLen < 6 || ns < 1 || ns > 4 || segLen !== 6 + 2 * ns) {
+        return { ok: false, reason: 'Invalid or premature JPEG SOS segment' };
+      }
       sawSos = true;
+
       let scanPos = segEnd;
-      let foundNextMarker = false;
+      let nextMarkerStart = -1;
       while (scanPos + 1 < bytes.length) {
         if (bytes[scanPos] === 0xff) {
-          const nextByte = bytes[scanPos + 1] ?? 0;
-          if (nextByte === 0x00 || (nextByte >= 0xd0 && nextByte <= 0xd7)) {
-            scanPos += 2;
+          const ffStart = scanPos;
+          let ffRun = scanPos + 1;
+          while (ffRun < bytes.length && bytes[ffRun] === 0xff) {
+            ffRun += 1;
+          }
+          if (ffRun >= bytes.length) {
+            return { ok: false, reason: 'JPEG stream truncated at marker fill inside scan' };
+          }
+          const nextByte = bytes[ffRun] ?? 0;
+          if (
+            ffRun === ffStart + 1 &&
+            (nextByte === 0x00 || nextByte === 0x01 || (nextByte >= 0xd0 && nextByte <= 0xd7))
+          ) {
+            scanPos = ffRun + 1;
             continue;
           }
-          if (nextByte === 0xff) {
-            scanPos += 1;
-            continue;
-          }
-          foundNextMarker = true;
+          nextMarkerStart = ffStart;
           break;
         }
         scanPos += 1;
       }
 
-      if (!foundNextMarker) {
+      if (nextMarkerStart < 0) {
         return { ok: false, reason: 'JPEG stream truncated before EOI' };
       }
 
-      kept.push(bytes.subarray(markerStart, scanPos));
-      offset = scanPos;
+      // Slice cleanly at nextMarkerStart so stray 0xFF fill bytes are not leaked into kept SOS bytes
+      kept.push(bytes.subarray(markerStart, nextMarkerStart));
+      offset = nextMarkerStart;
       continue;
     }
 
-    // Classify metadata vs essential image structure segments
-    let shouldStrip = false;
-    let label = '';
-
-    if (marker === 0xe1) {
-      shouldStrip = true;
-      if (startsWithAscii(payload, 0, 'Exif\x00\x00')) {
-        label = 'APP1 (EXIF)';
-      } else if (readAscii(payload, 0, 29).includes('ns.adobe.com/xap')) {
-        label = 'APP1 (XMP)';
-      } else {
-        label = 'APP1';
+    // Essential decode structure allowlist
+    if (
+      isSofMarker(marker) ||
+      marker === 0xc4 ||
+      marker === 0xcc ||
+      marker === 0xdb ||
+      marker === 0xdc ||
+      marker === 0xdd ||
+      marker === 0xde ||
+      marker === 0xdf
+    ) {
+      if (!validateStructuralMarkerLength(marker, payload, segLen)) {
+        return { ok: false, reason: `Malformed JPEG structural marker 0x${marker.toString(16).toUpperCase()}` };
       }
-    } else if (marker === 0xed) {
-      shouldStrip = true;
-      label = 'APP13 (IPTC)';
-    } else if (marker === 0xfe) {
-      shouldStrip = true;
-      label = 'COM';
-    } else if (marker === 0xe2) {
-      if (startsWithAscii(payload, 0, 'ICC_PROFILE\x00')) {
-        if (options.stripIccProfile) {
-          shouldStrip = true;
-          label = 'APP2 (ICC)';
-        } else {
-          keptIccProfile = true;
-        }
-      } else if (startsWithAscii(payload, 0, 'MPF\x00')) {
-        shouldStrip = true;
-        label = 'APP2 (MPF)';
-      } else {
-        shouldStrip = true;
-        label = 'APP2';
+      if (isSofMarker(marker)) {
+        sawSof = true;
       }
-    } else if (marker >= 0xe3 && marker <= 0xef && marker !== 0xee) {
-      shouldStrip = true;
-      label = `APP${marker - 0xe0}`;
-    }
-
-    if (shouldStrip) {
-      removedMarkers.push(label);
-    } else {
       kept.push(bytes.subarray(markerStart, segEnd));
+      offset = segEnd;
+      continue;
     }
 
+    // Sanitized APP0 JFIF allowlist (strips embedded RGB thumbnails & trailing padding)
+    if (marker === 0xe0) {
+      if (!keptJfif && payload.length >= 14 && startsWithAscii(payload, 0, 'JFIF\x00')) {
+        keptJfif = true;
+        if (payload.length === 14 && payload[12] === 0 && payload[13] === 0) {
+          kept.push(bytes.subarray(markerStart, segEnd));
+        } else {
+          const cleanApp0 = new Uint8Array(18);
+          cleanApp0[0] = 0xff;
+          cleanApp0[1] = 0xe0;
+          cleanApp0[2] = 0x00;
+          cleanApp0[3] = 0x10; // length 16 = 2-byte len + 14-byte JFIF payload
+          cleanApp0.set(payload.subarray(0, 12), 4);
+          cleanApp0[16] = 0x00; // Xthumbnail = 0
+          cleanApp0[17] = 0x00; // Ythumbnail = 0
+          kept.push(cleanApp0);
+          removedMarkers.add('APP0 (JFIF thumbnail/padding)');
+        }
+      } else {
+        removedMarkers.add('APP0 (JFXX/other)');
+      }
+      offset = segEnd;
+      continue;
+    }
+
+    // Validated APP14 Adobe allowlist (per Adobe Tech Note #5116: 12-byte payload starting with 5-byte 'Adobe')
+    if (marker === 0xee) {
+      const colorTransform = payload[11] ?? 255;
+      if (!keptAdobe && payload.length === 12 && startsWithAscii(payload, 0, 'Adobe') && colorTransform <= 2) {
+        keptAdobe = true;
+        kept.push(bytes.subarray(markerStart, segEnd));
+      } else {
+        removedMarkers.add('APP14 (non-Adobe)');
+      }
+      offset = segEnd;
+      continue;
+    }
+
+    // Conditional APP2 ICC_PROFILE\0 allowlist (only when user opts to keep ICC)
+    if (marker === 0xe2 && !options.stripIccProfile && isValidIccSegment(payload)) {
+      keptIccProfile = true;
+      kept.push(bytes.subarray(markerStart, segEnd));
+      offset = segEnd;
+      continue;
+    }
+
+    // Everything else (APP1, APP2 MPF/other, APP3..APP13 incl. APP11 JUMBF/C2PA, APP15, COM, reserved) is dropped
+    removedMarkers.add(classifyDroppedMarker(marker, payload));
     offset = segEnd;
   }
 
-  if (!sawSos || !sawEoi) {
-    return { ok: false, reason: 'JPEG missing SOS or EOI marker' };
+  if (!sawSof || !sawSos || !sawEoi) {
+    return { ok: false, reason: 'JPEG missing SOF, SOS, or EOI marker' };
   }
 
   return {
     ok: true,
     data: concatChunks(kept),
-    removedMarkers: Array.from(new Set(removedMarkers)),
+    removedMarkers: Array.from(removedMarkers),
     keptIccProfile,
   };
 }

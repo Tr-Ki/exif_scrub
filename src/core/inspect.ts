@@ -29,45 +29,64 @@ export interface WebpExtractedChunks {
 }
 
 export function extractWebpMetadataChunks(bytes: Uint8Array): WebpExtractedChunks {
-  const rawMarkers: string[] = [];
+  const rawMarkers = new Set<string>();
   let exifTiff: Uint8Array | undefined;
   let xmpXml: string | undefined;
   let hasIcc = false;
 
   if (bytes.length < 12 || readAscii(bytes, 0, 4) !== 'RIFF' || readAscii(bytes, 8, 4) !== 'WEBP') {
-    return { hasIcc, rawMarkers };
+    return { hasIcc, rawMarkers: [] };
   }
 
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const riffSize = view.getUint32(4, true);
+  const riffEnd = Math.min(bytes.length, riffSize >= 4 ? 8 + riffSize : bytes.length);
+
   let offset = 12;
-  while (offset + 8 <= bytes.length) {
+  while (offset + 8 <= riffEnd) {
     const id = readAscii(bytes, offset, 4);
     const size = view.getUint32(offset + 4, true);
     const dataStart = offset + 8;
     const dataEnd = dataStart + size;
-    if (dataEnd > bytes.length) {
+    if (dataEnd > riffEnd) {
       break;
     }
     const payload = bytes.subarray(dataStart, dataEnd);
     if (id === 'EXIF') {
-      rawMarkers.push('EXIF');
-      // WebP EXIF chunk may hold raw TIFF or have an optional 6-byte "Exif\0\0" prefix
-      if (startsWithAscii(payload, 0, 'Exif\x00\x00')) {
-        exifTiff = payload.subarray(6);
-      } else {
-        exifTiff = payload;
+      rawMarkers.add('EXIF');
+      // Never overwrite an already-extracted non-empty EXIF chunk with an empty one
+      if (!exifTiff || exifTiff.length < 8) {
+        exifTiff = startsWithAscii(payload, 0, 'Exif\x00\x00') ? payload.subarray(6) : payload;
       }
     } else if (id === 'XMP ') {
-      rawMarkers.push('XMP');
-      xmpXml = new TextDecoder('utf-8', { fatal: false }).decode(payload);
+      rawMarkers.add('XMP');
+      if (!xmpXml) {
+        xmpXml = new TextDecoder('utf-8', { fatal: false }).decode(payload);
+      }
     } else if (id === 'ICCP') {
-      rawMarkers.push('ICCP');
+      rawMarkers.add('ICCP');
       hasIcc = true;
+    } else if (id === 'ANMF' && size >= 16) {
+      let subPos = 16;
+      const subView = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+      while (subPos + 8 <= payload.length) {
+        const subId = readAscii(payload, subPos, 4);
+        const subSize = subView.getUint32(subPos + 4, true);
+        if (subPos + 8 + subSize > payload.length) {
+          break;
+        }
+        if (subId !== 'ALPH' && subId !== 'VP8 ' && subId !== 'VP8L') {
+          rawMarkers.add(`ANMF(${subId.trim()})`);
+        }
+        subPos += 8 + subSize + (subSize % 2);
+      }
+    } else if (id !== 'VP8X' && id !== 'VP8 ' && id !== 'VP8L' && id !== 'ALPH' && id !== 'ANIM') {
+      rawMarkers.add(id.trim() || 'UNKNOWN');
     }
     offset = dataEnd + (size % 2);
   }
 
-  return { exifTiff, xmpXml, hasIcc, rawMarkers };
+  return { exifTiff, xmpXml, hasIcc, rawMarkers: Array.from(rawMarkers) };
 }
 
 export interface BinaryMarkerScan {
@@ -79,7 +98,7 @@ export interface BinaryMarkerScan {
 }
 
 export function scanBinaryMetadataMarkers(bytes: Uint8Array, format: ImageFormat): BinaryMarkerScan {
-  const markers: string[] = [];
+  const markers = new Set<string>();
   let hasIcc = false;
   let hasComment = false;
   let hasMpf = false;
@@ -87,7 +106,7 @@ export function scanBinaryMetadataMarkers(bytes: Uint8Array, format: ImageFormat
 
   if (format === 'jpeg') {
     if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) {
-      return { markers, hasIcc, hasComment, hasMpf, hasXmpOrIptc };
+      return { markers: [], hasIcc, hasComment, hasMpf, hasXmpOrIptc };
     }
     let offset = 2;
     while (offset + 1 < bytes.length) {
@@ -103,7 +122,7 @@ export function scanBinaryMetadataMarkers(bytes: Uint8Array, format: ImageFormat
       const marker = bytes[offset] ?? 0;
       offset += 1;
       if (marker === 0xd9 || marker === 0xda) {
-        break; // EOI or SOS starts scan data
+        break;
       }
       if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
         continue;
@@ -118,37 +137,40 @@ export function scanBinaryMetadataMarkers(bytes: Uint8Array, format: ImageFormat
       const payload = bytes.subarray(offset + 2, offset + segLen);
       if (marker === 0xe1) {
         if (startsWithAscii(payload, 0, 'Exif\x00\x00')) {
-          markers.push('APP1 (EXIF)');
+          markers.add('APP1 (EXIF)');
         } else if (readAscii(payload, 0, 29).includes('ns.adobe.com/xap')) {
-          markers.push('APP1 (XMP)');
+          markers.add('APP1 (XMP)');
           hasXmpOrIptc = true;
         } else {
-          markers.push('APP1');
+          markers.add('APP1');
         }
       } else if (marker === 0xe2) {
         if (startsWithAscii(payload, 0, 'ICC_PROFILE\x00')) {
-          markers.push('APP2 (ICC)');
+          markers.add('APP2 (ICC)');
           hasIcc = true;
         } else if (startsWithAscii(payload, 0, 'MPF\x00')) {
-          markers.push('APP2 (MPF)');
+          markers.add('APP2 (MPF)');
           hasMpf = true;
         } else {
-          markers.push('APP2');
+          markers.add('APP2');
         }
+      } else if (marker === 0xeb) {
+        markers.add('APP11 (JUMBF/C2PA)');
+        hasXmpOrIptc = true;
       } else if (marker === 0xed) {
-        markers.push('APP13 (IPTC)');
+        markers.add('APP13 (IPTC)');
         hasXmpOrIptc = true;
       } else if (marker === 0xfe) {
-        markers.push('COM');
+        markers.add('COM');
         hasComment = true;
       } else if (marker >= 0xe3 && marker <= 0xef && marker !== 0xee) {
-        markers.push(`APP${marker - 0xe0}`);
+        markers.add(`APP${marker - 0xe0}`);
       }
       offset += segLen;
     }
   } else if (format === 'png') {
     if (bytes.length < 8) {
-      return { markers, hasIcc, hasComment, hasMpf, hasXmpOrIptc };
+      return { markers: [], hasIcc, hasComment, hasMpf, hasXmpOrIptc };
     }
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     let offset = 8;
@@ -160,12 +182,12 @@ export function scanBinaryMetadataMarkers(bytes: Uint8Array, format: ImageFormat
         break;
       }
       if (type === 'eXIf' || type === 'tEXt' || type === 'iTXt' || type === 'zTXt' || type === 'tIME') {
-        markers.push(type);
+        markers.add(type);
         if (type === 'tEXt' || type === 'iTXt' || type === 'zTXt') {
           hasComment = true;
         }
       } else if (type === 'iCCP') {
-        markers.push('iCCP');
+        markers.add('iCCP');
         hasIcc = true;
       }
       if (type === 'IEND') {
@@ -175,7 +197,9 @@ export function scanBinaryMetadataMarkers(bytes: Uint8Array, format: ImageFormat
     }
   } else if (format === 'webp') {
     const webp = extractWebpMetadataChunks(bytes);
-    markers.push(...webp.rawMarkers);
+    for (const m of webp.rawMarkers) {
+      markers.add(m);
+    }
     hasIcc = webp.hasIcc;
     if (webp.xmpXml) {
       hasXmpOrIptc = true;
@@ -183,7 +207,7 @@ export function scanBinaryMetadataMarkers(bytes: Uint8Array, format: ImageFormat
   }
 
   return {
-    markers: Array.from(new Set(markers)),
+    markers: Array.from(markers),
     hasIcc,
     hasComment,
     hasMpf,
@@ -224,21 +248,25 @@ export async function inspectImageMetadata(bytes: Uint8Array, format: ImageForma
   let thumbBytes: Uint8Array | undefined;
   let webpXmpXml: string | undefined;
 
-  try {
-    if (format === 'webp') {
-      const webpChunks = extractWebpMetadataChunks(bytes);
-      webpXmpXml = webpChunks.xmpXml;
-      if (webpChunks.exifTiff && webpChunks.exifTiff.length >= 8) {
-        const raw = (await exifr.parse(webpChunks.exifTiff, {
+  if (format === 'webp') {
+    const webpChunks = extractWebpMetadataChunks(bytes);
+    webpXmpXml = webpChunks.xmpXml;
+    if (webpChunks.exifTiff && webpChunks.exifTiff.length >= 8) {
+      try {
+        parsed = (await exifr.parse(webpChunks.exifTiff, {
           tiff: true,
           exif: true,
           gps: true,
           translateValues: false,
         })) as Record<string, unknown> | undefined;
-        parsed = raw;
+      } catch {
+        parsed = undefined;
       }
-    } else {
-      const raw = (await exifr.parse(bytes, {
+    }
+  } else {
+    // Isolate exifr.parse, orientation, and thumbnail so corrupt XMP/IPTC never skips orientation detection
+    try {
+      parsed = (await exifr.parse(bytes, {
         tiff: true,
         exif: true,
         gps: true,
@@ -247,22 +275,29 @@ export async function inspectImageMetadata(bytes: Uint8Array, format: ImageForma
         icc: false,
         translateValues: false,
       })) as Record<string, unknown> | undefined;
-      parsed = raw;
+    } catch {
+      parsed = undefined;
+    }
 
+    try {
       const parsedOrientation = await exifr.orientation(bytes);
       if (typeof parsedOrientation === 'number' && parsedOrientation >= 1 && parsedOrientation <= 8) {
         orientation = parsedOrientation;
       }
-      if (format === 'jpeg') {
+    } catch {
+      orientation = 1;
+    }
+
+    if (format === 'jpeg') {
+      try {
         const thumb = await exifr.thumbnail(bytes);
         if (thumb && thumb.byteLength > 0) {
           thumbBytes = thumb;
         }
+      } catch {
+        thumbBytes = undefined;
       }
     }
-  } catch {
-    // Malformed metadata blocks should not crash inspection; binary scan still reports markers.
-    parsed = undefined;
   }
 
   const items: ExposureItem[] = [];
@@ -292,7 +327,7 @@ export async function inspectImageMetadata(bytes: Uint8Array, format: ImageForma
         ? `Có bản xem trước nhúng (${thumbBytes.byteLength} bytes)`
         : 'Phát hiện khung hình phụ MPF nhúng trong JPEG',
       explanationVi:
-        'Thumbnail nhúng đôi khi vẫn giữ bản ảnh gốc trước khi cắt hoặc che vùng nhạy cảm. CleanShot luôn xóa bỏ hoàn toàn.',
+        'Thumbnail nhúng đôi khi vẫn giữ bản ảnh gốc trước khi cắt hoặc che vùng nhạy cảm. ExifScrub luôn xóa bỏ hoàn toàn.',
     });
   }
 
@@ -327,8 +362,7 @@ export async function inspectImageMetadata(bytes: Uint8Array, format: ImageForma
       risk: 'medium',
       labelVi: 'Thiết bị chụp (Hãng / Model)',
       valueText: combined,
-      explanationVi:
-        'Cho biết chính xác điện thoại hoặc máy ảnh bạn sử dụng, hỗ trợ lập hồ sơ thiết bị.',
+      explanationVi: 'Cho biết chính xác điện thoại hoặc máy ảnh bạn sử dụng, hỗ trợ lập hồ sơ thiết bị.',
     });
   }
 
@@ -344,8 +378,7 @@ export async function inspectImageMetadata(bytes: Uint8Array, format: ImageForma
       risk: 'medium',
       labelVi: 'Tên tác giả / Bản quyền',
       valueText: author,
-      explanationVi:
-        'Tên cá nhân hoặc tài khoản được máy ảnh hoặc phần mềm tự động gắn vào tệp ảnh.',
+      explanationVi: 'Tên cá nhân hoặc tài khoản được máy ảnh hoặc phần mềm tự động gắn vào tệp ảnh.',
     });
   }
 
@@ -361,8 +394,7 @@ export async function inspectImageMetadata(bytes: Uint8Array, format: ImageForma
       risk: 'medium',
       labelVi: 'Thời gian chụp',
       valueText: captureTime,
-      explanationVi:
-        'Tiết lộ ngày giờ chính xác bức ảnh được chụp, giúp suy luận lịch trình sinh hoạt của bạn.',
+      explanationVi: 'Tiết lộ ngày giờ chính xác bức ảnh được chụp, giúp suy luận lịch trình sinh hoạt của bạn.',
     });
   }
 
@@ -374,8 +406,7 @@ export async function inspectImageMetadata(bytes: Uint8Array, format: ImageForma
       risk: 'low',
       labelVi: 'Phần mềm / Phiên bản hệ điều hành',
       valueText: software,
-      explanationVi:
-        'Cho biết phiên bản iOS, Android hoặc ứng dụng chỉnh sửa ảnh đã xử lý bức ảnh này.',
+      explanationVi: 'Cho biết phiên bản iOS, Android hoặc ứng dụng chỉnh sửa ảnh đã xử lý bức ảnh này.',
     });
   }
 
@@ -386,8 +417,7 @@ export async function inspectImageMetadata(bytes: Uint8Array, format: ImageForma
       risk: 'medium',
       labelVi: 'Dữ liệu XMP / IPTC nhúng',
       valueText: 'Phát hiện gói metadata XMP hoặc IPTC',
-      explanationVi:
-        'Có thể chứa lịch sử chỉnh sửa, từ khóa, tên người dùng hoặc thông tin tác giả từ phần mềm đồ họa.',
+      explanationVi: 'Có thể chứa lịch sử chỉnh sửa, từ khóa, tên người dùng hoặc thông tin tác giả từ phần mềm đồ họa.',
     });
   }
 
@@ -398,8 +428,7 @@ export async function inspectImageMetadata(bytes: Uint8Array, format: ImageForma
       risk: 'low',
       labelVi: 'Ghi chú / Chữ ký văn bản nhúng',
       valueText: 'Phát hiện dữ liệu văn bản (COM / PNG tEXt / iTXt / zTXt)',
-      explanationVi:
-        'Các trường văn bản ẩn trong tệp ảnh có thể chứa tên phần mềm xuất ảnh hoặc ghi chú ngoài ý muốn.',
+      explanationVi: 'Các trường văn bản ẩn trong tệp ảnh có thể chứa tên phần mềm xuất ảnh hoặc ghi chú ngoài ý muốn.',
     });
   }
 
