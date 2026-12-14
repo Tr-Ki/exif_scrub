@@ -3,14 +3,14 @@ import { detectImageFormat, formatToExtension, formatToMime } from './format';
 import { convertHeicToJpeg } from './heic';
 import { inspectImageMetadata } from './inspect';
 import { stripJpegMetadata } from './jpeg';
+import { LARGE_FILE_WARN_BYTES, MAX_FILE_BYTES } from './limits';
 import { PixelAdapterError } from './orientation';
 import { stripPngMetadata } from './png';
 import type { CleanOptions, CleanOutcome, PixelEncodeAdapter, ReencodeReason } from './types';
 import { verifyCleanImage } from './verify';
 import { stripWebpMetadata } from './webp';
 
-export const MAX_FILE_BYTES = 100 * 1024 * 1024;
-export const LARGE_FILE_WARN_BYTES = 50 * 1024 * 1024;
+export { LARGE_FILE_WARN_BYTES, MAX_FILE_BYTES };
 
 function mapErrorToOutcome(err: unknown): CleanOutcome {
   if (err instanceof PixelAdapterError) {

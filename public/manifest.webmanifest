@@ -1,0 +1,19 @@
+{
+  "name": "ExifScrub — Xóa metadata & bảo vệ quyền riêng tư",
+  "short_name": "ExifScrub",
+  "description": "Công cụ xóa metadata và che thông tin nhạy cảm 100% cục bộ trên trình duyệt.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#070b14",
+  "theme_color": "#047857",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

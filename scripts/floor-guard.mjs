@@ -26,7 +26,8 @@ const TEST_WEAKEN_PATTERNS = [
 
 const EXTERNAL_URL_PATTERN = /https?:\/\/[^\s'"`<>)]+/g;
 
-const STORAGE_API_PATTERN = /\b(?:localStorage|sessionStorage|indexedDB|caches\.open)\b/;
+const NON_CACHE_STORAGE_PATTERN = /\b(?:localStorage|sessionStorage|indexedDB)\b/;
+const CACHE_OPEN_PATTERN = /\bcaches\.open\b/;
 
 function walkFiles(dirPath, extensions) {
   const results = [];
@@ -73,8 +74,12 @@ for (const file of sourceFiles) {
   }
 
   if (rel.startsWith('src')) {
-    if (STORAGE_API_PATTERN.test(content)) {
-      violations.push(`${rel}: forbidden browser storage API (localStorage/sessionStorage/indexedDB/caches.open)`);
+    if (NON_CACHE_STORAGE_PATTERN.test(content)) {
+      violations.push(`${rel}: forbidden browser storage API (localStorage/sessionStorage/indexedDB)`);
+    }
+    const isSwFile = rel === 'src/sw.ts' || rel === 'src\\sw.ts';
+    if (!isSwFile && CACHE_OPEN_PATTERN.test(content)) {
+      violations.push(`${rel}: forbidden caches.open outside src/sw.ts (EXC-001)`);
     }
   }
 

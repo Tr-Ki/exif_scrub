@@ -1,7 +1,6 @@
-import { cleanImageBuffer, LARGE_FILE_WARN_BYTES, MAX_FILE_BYTES } from '../core/clean';
-import { createBrowserPixelAdapter } from '../core/orientation';
+import { LARGE_FILE_WARN_BYTES, MAX_FILE_BYTES } from '../core/limits';
 import { detectPdfFormat } from '../core/pdf-detect';
-import { redactAndCleanImage, type RedactionRegion } from '../core/redact';
+import type { RedactionRegion } from '../core/redact';
 import type { CleanErrorCode, CleanOptions, CleanOutcome, CleanSuccess } from '../core/types';
 import type { WorkerCleanRequest, WorkerCleanResponse } from './clean.worker';
 import { ObjectUrlRegistry } from './object-urls';
@@ -232,6 +231,10 @@ export class BatchProcessor {
         const { cleanPdfBuffer } = await import('../core/pdf');
         return await cleanPdfBuffer(bytes);
       }
+      const [{ cleanImageBuffer }, { createBrowserPixelAdapter }] = await Promise.all([
+        import('../core/clean'),
+        import('../core/orientation'),
+      ]);
       return await cleanImageBuffer(bytes, options, createBrowserPixelAdapter());
     }
 
@@ -243,6 +246,10 @@ export class BatchProcessor {
 
     // Fallback to main-thread canvas only if Worker environment lacks OffscreenCanvas
     if (!outcome.ok && outcome.code === 'CANVAS_UNAVAILABLE') {
+      const [{ cleanImageBuffer }, { createBrowserPixelAdapter }] = await Promise.all([
+        import('../core/clean'),
+        import('../core/orientation'),
+      ]);
       return await cleanImageBuffer(bytes, options, createBrowserPixelAdapter());
     }
     return outcome;
@@ -332,6 +339,10 @@ export class BatchProcessor {
     let outcome: CleanOutcome;
 
     if (!worker) {
+      const [{ redactAndCleanImage }, { createBrowserPixelAdapter }] = await Promise.all([
+        import('../core/redact'),
+        import('../core/orientation'),
+      ]);
       outcome = await redactAndCleanImage(sourceBytes, sourceFormat, regions, options, createBrowserPixelAdapter());
     } else {
       const transferableBuf = new Uint8Array(sourceBytes).buffer;
@@ -343,6 +354,10 @@ export class BatchProcessor {
         );
       });
       if (!outcome.ok && outcome.code === 'CANVAS_UNAVAILABLE') {
+        const [{ redactAndCleanImage }, { createBrowserPixelAdapter }] = await Promise.all([
+          import('../core/redact'),
+          import('../core/orientation'),
+        ]);
         outcome = await redactAndCleanImage(sourceBytes, sourceFormat, regions, options, createBrowserPixelAdapter());
       }
     }

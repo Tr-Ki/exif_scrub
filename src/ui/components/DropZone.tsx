@@ -140,8 +140,10 @@ export function DropZone({ onFilesSelected }: DropZoneProps): JSX.Element {
       <div class="security-banner" role="note">
         <ShieldCheckIcon size={18} />
         <div>
-          <strong>Cam kết không lưu trữ:</strong> Ảnh chỉ nằm tạm trong RAM của tab này và không bao giờ được ghi vào
-          bộ nhớ bền vững của trình duyệt. Mọi bản xem trước tạm thời được giải phóng ngay khi bạn xóa hoặc đóng trang.
+          <strong>Cam kết không lưu trữ tệp người dùng:</strong> Ảnh và PDF của bạn chỉ nằm tạm trong RAM của tab này
+          và không bao giờ được lưu vào bộ nhớ bền vững hay Cache Storage (mọi bản xem trước bị hủy ngay khi xóa hoặc
+          đóng trang). Bộ nhớ đệm PWA ngoại tuyến chỉ lưu mã tĩnh của ứng dụng (HTML/JS/CSS) và{' '}
+          <strong>không tải trước</strong> gói OCR ~5.7 MB trừ khi bạn chủ động bật.
         </div>
       </div>
     </section>

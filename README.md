@@ -2,7 +2,7 @@
 
 Công cụ web tĩnh chạy **100% trên trình duyệt** giúp người dùng Việt Nam kiểm tra dữ liệu ẩn, bảo vệ quyền riêng tư và xóa sạch metadata (GPS, model thiết bị, số serial, thời gian chụp, XMP, IPTC, C2PA/JUMBF, thumbnail nhúng, dữ liệu nối đuôi) khỏi ảnh trước khi đăng lên mạng xã hội.
 
-> **Trạng thái:** Hoàn thành **Giai đoạn 1 & Giai đoạn 2** (Che vùng thủ công + Làm sạch PDF + Gợi ý QR/OCR cục bộ `vie+eng`) — toàn bộ unit tests, độ phủ code, `exiftool-vendored`, bundle budget, Playwright E2E Network/A11y/Redaction/PDF/OCR đều pass.
+> **Trạng thái:** Hoàn thành **Giai đoạn 1, 2 & 3** (Allowlist EXIF/XMP/C2PA + Che pixel-first + PDF rewrite + QR/OCR cục bộ `vie+eng` + Trang Mô hình mối đe dọa + Trang Tự kiểm chứng + PWA chạy offline) — toàn bộ unit tests, độ phủ code, `exiftool-vendored`, trần bundle core & lazy, Playwright E2E (Network/A11y/Redaction/PDF/OCR/Offline) và `npm audit` đều pass.
 
 ## Trải nghiệm trực tiếp (Live Demo)
 
@@ -26,6 +26,8 @@ Công cụ web tĩnh chạy **100% trên trình duyệt** giúp người dùng V
   - *SĐT VN:* Cho phép dấu `.`/`-`/khoảng trắng; có thể sót nếu ảnh mờ khiến OCR đọc nhầm `0`/`O`.
   - *CCCD 12 số:* Kiểm tra mã tỉnh hợp lệ (`001`–`096`); có thể báo nhầm mã đơn/vận đơn dài 12 chữ số bắt đầu bằng `001`–`096`.
   - *STK ngân hàng:* Chỉ gợi ý số dài 8–16 chữ số nằm cạnh từ khóa ngữ cảnh (`STK`, `TK`, `tài khoản`, tên ngân hàng) để giảm báo nhầm giá tiền/ngày tháng.
+- **Trang "Mô hình mối đe dọa" & "Tự kiểm chứng":** Công khai rõ ràng những gì ExifScrub bảo vệ và **không** bảo vệ (khuôn mặt, bối cảnh, watermark ẩn nền tảng, so khớp AI OSINT, chữ ký số PDF bị vô hiệu hóa khi viết lại tệp sạch, văn bản/ảnh bên trong trang PDF); hướng dẫn mở tab Network để tự kiểm chứng 0 request mang tệp ra ngoài và đọc CSP hiện hành từ thẻ `<meta>` (không gọi `fetch()`) kèm giải thích giới hạn `<meta>` vs HTTP header.
+- **PWA chạy offline chỉ lưu mã tĩnh:** Service Worker ([`src/sw.ts`](src/sw.ts), xem [ADR-002](docs/adr/ADR-002-pwa-offline-static-cache.md)) chỉ cache HTML/JS/CSS tĩnh của vỏ ứng dụng, **không precache** gói OCR ~5.7 MB và **cấm tuyệt đối** lưu ảnh/PDF người dùng hay `blob:` URL vào Cache Storage.
 - **Trải nghiệm & Tiếp cận:** Hỗ trợ Dark Mode / Light Mode, giao diện responsive di động, đạt **0 lỗi critical/serious WCAG 2.2 AA** (kiểm tra bằng `@axe-core/playwright`).
 
 ---
@@ -102,14 +104,15 @@ npm run check:full
 
 ---
 
-## Lộ trình tiếp theo
+## Trạng thái các giai đoạn
 
-- **Giai đoạn 2:** Công cụ che vùng thủ công (phủ đen / pixelate khối lớn — không mặc định blur), gợi ý vùng nhạy cảm cục bộ (QR + OCR `vie+eng` phát hiện SĐT, email, CCCD 12 số, biển số xe, STK), làm sạch metadata PDF.
-- **Giai đoạn 3:** Trang Mô hình mối đe dọa chi tiết, trang Tự kiểm chứng Network/CSP, PWA chạy offline.
+- **Giai đoạn 1:** Lọc danh sách trắng (Allowlist) cấp byte JPEG/PNG/WebP/HEIC, bảng rủi ro, so sánh Trước/Sau, tải ZIP.
+- **Giai đoạn 2:** Che vùng thủ công (phủ đen / pixelate khối lớn), làm sạch metadata PDF (làm mất chữ ký số & form tương tác), gợi ý QR + OCR cục bộ `vie+eng`.
+- **Giai đoạn 3:** Trang Mô hình mối đe dọa, trang Tự kiểm chứng Network/CSP, PWA offline chỉ cache tài nguyên tĩnh.
 
 ---
 
 ## Tài liệu tham khảo nội bộ & Giấy phép
 
-- [SPEC.md](SPEC.md) | [spec/capability-map.md](spec/capability-map.md) | [CONSTRAINTS.md](CONSTRAINTS.md) | [SECURITY.md](SECURITY.md)
+- [SPEC.md](SPEC.md) | [spec/capability-map.md](spec/capability-map.md) | [CONSTRAINTS.md](CONSTRAINTS.md) | [SECURITY.md](SECURITY.md) | [ADR-001](docs/adr/ADR-001-allowlist-bundle-ratchet.md) | [ADR-002](docs/adr/ADR-002-pwa-offline-static-cache.md)
 - Phát hành theo [Giấy phép MIT](LICENSE).
