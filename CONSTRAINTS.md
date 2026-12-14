@@ -63,7 +63,7 @@ Các chỉ số sẽ được đo tự động và ghi giá trị gốc ngay khi
 | Lazy PDF (`pdf-lazy`) | 363 kB (cap: **400.00 kB** gzip) | fail > 400 kB |
 | Lazy QR (`jsqr-lazy`) | 46.35 kB (cap: **60.00 kB** gzip) | fail > 60 kB |
 | Lazy HEIC (`heic-wasm`, per-context runtime load) | 701.17 kB (cap: **800.00 kB** gzip; lưu ý build Vite tách riêng graph Worker + fallback = 1,402 kB tổng trên đĩa) | fail > 800 kB/context |
-| Lazy Offline Map (`offline-map-lazy`, Natural Earth + SVG renderer) | 143.86 kB (cap: **400.00 kB** gzip) | fail > 400 kB |
+| Lazy Offline Map (`offline-map-lazy`, Natural Earth + SVG renderer) | 144.06 kB (cap: **400.00 kB** gzip) | fail > 400 kB |
 
 ---
 
