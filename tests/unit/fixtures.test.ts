@@ -42,7 +42,7 @@ describe('synthetic metadata fixtures', () => {
     })) as Record<string, unknown>;
 
     expect(parsed.Make).toBe('TestCam Corp');
-    expect(parsed.Model).toBe('CleanShot-Synth-X1');
+    expect(parsed.Model).toBe('ExifScrub-Synth-X1');
     expect(parsed.SerialNumber).toBe('SN-SYNTH-00012345');
     expect(await exifr.orientation(jpeg)).toBe(6);
     expect(parsed.latitude).toBeCloseTo(10.0, 2);

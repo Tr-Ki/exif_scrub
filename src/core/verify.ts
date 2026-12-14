@@ -1,6 +1,6 @@
 import exifr from 'exifr';
 import { extractWebpMetadataChunks } from './inspect';
-import { computePngCrc32 } from './png';
+import { computePngCrc32, isValidPngAllowlistLength } from './png';
 import type { VerificationResult } from './types';
 
 function readAscii(bytes: Uint8Array, start: number, len: number): string {
@@ -24,24 +24,6 @@ function startsWithAscii(bytes: Uint8Array, start: number, text: string): boolea
 }
 
 const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-
-const ALLOWED_PNG_AUDIT: Readonly<Record<string, (len: number) => boolean>> = {
-  IHDR: (len) => len === 13,
-  PLTE: (len) => len >= 3 && len <= 768 && len % 3 === 0,
-  IDAT: (len) => len > 0,
-  IEND: (len) => len === 0,
-  tRNS: (len) => len >= 1 && len <= 256,
-  gAMA: (len) => len === 4,
-  cHRM: (len) => len === 32,
-  sRGB: (len) => len === 1,
-  cICP: (len) => len === 4,
-  bKGD: (len) => len === 1 || len === 2 || len === 6,
-  sBIT: (len) => len >= 1 && len <= 4,
-  pHYs: (len) => len === 9,
-  acTL: (len) => len === 8,
-  fcTL: (len) => len === 26,
-  fdAT: (len) => len >= 4,
-};
 
 function isJpegSof(marker: number): boolean {
   return (
@@ -209,9 +191,9 @@ function auditCleanPng(bytes: Uint8Array, allowIcc: boolean): string[] {
     if (expectedCrc !== actualCrc) {
       findings.push(`INVALID_PNG_CRC(${type})`);
     }
-    const validator = ALLOWED_PNG_AUDIT[type];
-    if (validator) {
-      if (!validator(length)) {
+    const lengthValid = isValidPngAllowlistLength(type, length);
+    if (lengthValid !== null) {
+      if (!lengthValid) {
         findings.push(`MALFORMED_PNG_CHUNK(${type})`);
       }
       if (type === 'IHDR') {

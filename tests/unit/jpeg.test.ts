@@ -1,6 +1,8 @@
+import exifr from 'exifr';
 import { describe, expect, it } from 'vitest';
 import { scanBinaryMetadataMarkers } from '../../src/core/inspect';
 import { stripJpegMetadata } from '../../src/core/jpeg';
+import { verifyCleanImage } from '../../src/core/verify';
 import { createCorruptFixtures, createSyntheticJpeg } from '../fixtures/generate-fixtures';
 
 function findSosOffset(jpeg: Uint8Array): number {
@@ -26,9 +28,16 @@ function findSosOffset(jpeg: Uint8Array): number {
   return -1;
 }
 
-describe('stripJpegMetadata', () => {
-  it('losslessly strips EXIF, XMP, IPTC, COM, and MPF while keeping SOS scan bytes identical', () => {
-    const input = createSyntheticJpeg({ includeThumbnail: true, includeIcc: true, includeMpf: true });
+describe('stripJpegMetadata (allowlist)', () => {
+  it('losslessly strips EXIF, XMP, IPTC, COM, MPF, APP11/C2PA, and APP3-12/15 while keeping SOS scan bytes identical', () => {
+    const input = createSyntheticJpeg({
+      includeThumbnail: true,
+      includeIcc: true,
+      includeMpf: true,
+      includeApp11C2pa: true,
+      includeUnknownApp: true,
+      includeAdobeApp14: true,
+    });
     const result = stripJpegMetadata(input, { stripIccProfile: false });
 
     expect(result.ok).toBe(true);
@@ -38,13 +47,30 @@ describe('stripJpegMetadata', () => {
 
     expect(result.keptIccProfile).toBe(true);
     expect(result.removedMarkers).toEqual(
-      expect.arrayContaining(['APP1 (EXIF)', 'APP1 (XMP)', 'APP13 (IPTC)', 'APP2 (MPF)', 'COM']),
+      expect.arrayContaining([
+        'APP1 (EXIF)',
+        'APP1 (XMP)',
+        'APP11 (JUMBF/C2PA)',
+        'APP13 (IPTC)',
+        'APP2 (MPF)',
+        'APP7',
+        'APP12',
+        'APP15',
+        'COM',
+      ]),
     );
 
     const scanAfter = scanBinaryMetadataMarkers(result.data, 'jpeg');
     expect(scanAfter.markers).toEqual(['APP2 (ICC)']);
+    // Valid 12-byte Adobe APP14 is allowlisted and preserved
+    expect(new TextDecoder('ascii').decode(result.data)).toContain('Adobe');
+    // Forbidden C2PA/APP7/APP12/APP15 payloads are absent
+    const asciiOut = new TextDecoder('ascii').decode(result.data);
+    expect(asciiOut).not.toContain('jumbc2pa');
+    expect(asciiOut).not.toContain('APP7_VENDOR_SECRET');
+    expect(asciiOut).not.toContain('APP12_DUCKY_SECRET');
+    expect(asciiOut).not.toContain('APP15_PRIVATE_SECRET');
 
-    // Verify lossless guarantee: bytes from SOS to EOI are identical to original
     const origSos = findSosOffset(input);
     const cleanSos = findSosOffset(result.data);
     expect(origSos).toBeGreaterThan(0);
@@ -66,24 +92,56 @@ describe('stripJpegMetadata', () => {
     expect(scanBinaryMetadataMarkers(result.data, 'jpeg').markers).toEqual([]);
   });
 
-  it('drops trailing garbage appended after EOI', () => {
-    const input = createSyntheticJpeg();
-    const withTrailing = new Uint8Array(input.length + 12);
-    withTrailing.set(input, 0);
-    withTrailing.set([0x48, 0x49, 0x44, 0x44, 0x45, 0x4e], input.length);
+  it('sanitizes JFIF APP0 embedded RGB thumbnail down to canonical 14-byte JFIF', async () => {
+    const input = createSyntheticJpeg({ includeJfifThumbnail: true, includeIcc: false });
+    const result = stripJpegMetadata(input, { stripIccProfile: true });
 
-    const result = stripJpegMetadata(withTrailing, { stripIccProfile: true });
     expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.data.slice(-2)).toEqual(new Uint8Array([0xff, 0xd9]));
-      expect(result.data.length).toBeLessThan(input.length);
+    if (!result.ok) {
+      return;
     }
+    expect(result.removedMarkers).toContain('APP0 (JFIF thumbnail/padding)');
+    const verify = await verifyCleanImage(result.data, 'jpeg', false);
+    expect(verify.verified).toBe(true);
   });
 
-  it('rejects corrupt or truncated JPEG inputs cleanly', () => {
-    const { empty, fakeJpg, truncatedJpeg } = createCorruptFixtures();
-    expect(stripJpegMetadata(empty, { stripIccProfile: true }).ok).toBe(false);
-    expect(stripJpegMetadata(fakeJpg, { stripIccProfile: true }).ok).toBe(false);
-    expect(stripJpegMetadata(truncatedJpeg, { stripIccProfile: true }).ok).toBe(false);
+  it('drops trailing secondary JPEG carrying its own EXIF GPS after EOI', async () => {
+    const input = createSyntheticJpeg({ includeTrailingJpegWithExif: true });
+    const result = stripJpegMetadata(input, { stripIccProfile: true });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.removedMarkers).toContain('Trailing data after EOI');
+    expect(result.data.slice(-2)).toEqual(new Uint8Array([0xff, 0xd9]));
+    expect(await exifr.parse(result.data, { gps: true }).catch(() => undefined)).toBeUndefined();
+    const verify = await verifyCleanImage(result.data, 'jpeg', false);
+    expect(verify.verified).toBe(true);
+  });
+
+  it('rejects corrupt, truncated, duplicate-SOI, missing-SOF, and bad-length JPEGs cleanly', () => {
+    const {
+      empty,
+      fakeJpg,
+      truncatedJpeg,
+      jpegInvalidSegLen,
+      jpegOverflowSegLen,
+      jpegDuplicateSoiSmuggle,
+      jpegMissingSof,
+    } = createCorruptFixtures();
+
+    for (const bad of [
+      empty,
+      fakeJpg,
+      truncatedJpeg,
+      jpegInvalidSegLen,
+      jpegOverflowSegLen,
+      jpegDuplicateSoiSmuggle,
+      jpegMissingSof,
+    ]) {
+      const res = stripJpegMetadata(bad, { stripIccProfile: true });
+      expect(res.ok).toBe(false);
+    }
   });
 });

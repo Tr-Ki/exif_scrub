@@ -32,23 +32,53 @@ export function computePngCrc32(bytes: Uint8Array): number {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-const PNG_CHUNK_VALIDATORS: Readonly<Record<string, (len: number) => boolean>> = {
-  IHDR: (len) => len === 13,
-  PLTE: (len) => len >= 3 && len <= 768 && len % 3 === 0,
-  IDAT: (len) => len > 0,
-  IEND: (len) => len === 0,
-  tRNS: (len) => len >= 1 && len <= 256,
-  gAMA: (len) => len === 4,
-  cHRM: (len) => len === 32,
-  sRGB: (len) => len === 1,
-  cICP: (len) => len === 4,
-  bKGD: (len) => len === 1 || len === 2 || len === 6,
-  sBIT: (len) => len >= 1 && len <= 4,
-  pHYs: (len) => len === 9,
-  acTL: (len) => len === 8,
-  fcTL: (len) => len === 26,
-  fdAT: (len) => len >= 4,
+export interface PngChunkLengthRule {
+  readonly exact?: number;
+  readonly min?: number;
+  readonly max?: number;
+  readonly multipleOf?: number;
+}
+
+export const PNG_ALLOWLIST_RULES: Readonly<Record<string, PngChunkLengthRule>> = {
+  IHDR: { exact: 13 },
+  PLTE: { min: 3, max: 768, multipleOf: 3 },
+  IDAT: { min: 1 },
+  IEND: { exact: 0 },
+  tRNS: { min: 1, max: 256 },
+  gAMA: { exact: 4 },
+  cHRM: { exact: 32 },
+  sRGB: { exact: 1 },
+  cICP: { exact: 4 },
+  bKGD: { min: 1, max: 6 },
+  sBIT: { min: 1, max: 4 },
+  pHYs: { exact: 9 },
+  acTL: { exact: 8 },
+  fcTL: { exact: 26 },
+  fdAT: { min: 4 },
 };
+
+export function isValidPngAllowlistLength(type: string, len: number): boolean | null {
+  const rule = PNG_ALLOWLIST_RULES[type];
+  if (!rule) {
+    return null;
+  }
+  if (type === 'bKGD') {
+    return len === 1 || len === 2 || len === 6;
+  }
+  if (rule.exact !== undefined && len !== rule.exact) {
+    return false;
+  }
+  if (rule.min !== undefined && len < rule.min) {
+    return false;
+  }
+  if (rule.max !== undefined && len > rule.max) {
+    return false;
+  }
+  if (rule.multipleOf !== undefined && len % rule.multipleOf !== 0) {
+    return false;
+  }
+  return true;
+}
 
 function isValidAsciiChunkType(bytes: Uint8Array, start: number): boolean {
   for (let i = 0; i < 4; i++) {
@@ -132,7 +162,7 @@ export function stripPngMetadata(bytes: Uint8Array, options: CleanOptions): Loss
 
     const isCritical = ((bytes[offset + 4] ?? 0) & 0x20) === 0;
     const payload = bytes.subarray(offset + 8, offset + 8 + length);
-    const validator = PNG_CHUNK_VALIDATORS[type];
+    const lengthValid = isValidPngAllowlistLength(type, length);
 
     if (offset === 8) {
       if (type !== 'IHDR' || length !== 13) {
@@ -143,8 +173,8 @@ export function stripPngMetadata(bytes: Uint8Array, options: CleanOptions): Loss
     }
 
     let keepChunk = false;
-    if (validator) {
-      if (!validator(length)) {
+    if (lengthValid !== null) {
+      if (!lengthValid) {
         return { ok: false, reason: `Malformed allowlisted PNG chunk ${type} (len=${length})` };
       }
       // Validate CRC on allowlisted chunks to fail closed on corrupted data

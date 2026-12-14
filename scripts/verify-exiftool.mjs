@@ -37,7 +37,7 @@ function findSensitiveTags(tags) {
   return hits;
 }
 
-const workDir = mkdtempSync(join(tmpdir(), 'cleanshot-exiftool-'));
+const workDir = mkdtempSync(join(tmpdir(), 'exif-scrub-exiftool-'));
 const bundleFile = join(workDir, 'verify-bundle.mjs');
 const exiftool = new ExifTool({ taskTimeoutMillis: 15000 });
 
@@ -63,9 +63,17 @@ try {
 
   const cases = [
     {
-      name: 'jpeg-icc-stripped',
+      name: 'jpeg-icc-stripped-hostile',
       ext: 'jpg',
-      input: mod.createSyntheticJpeg({ orientation: 1, includeThumbnail: true, includeIcc: true }),
+      input: mod.createSyntheticJpeg({
+        orientation: 1,
+        includeThumbnail: true,
+        includeIcc: true,
+        includeApp11C2pa: true,
+        includeUnknownApp: true,
+        includeJfifThumbnail: true,
+        includeTrailingJpegWithExif: true,
+      }),
       options: { stripIccProfile: true },
     },
     {
@@ -75,15 +83,23 @@ try {
       options: { stripIccProfile: false },
     },
     {
-      name: 'png-stripped',
+      name: 'png-stripped-hostile',
       ext: 'png',
-      input: mod.createSyntheticPng({ includeIcc: true }),
+      input: mod.createSyntheticPng({
+        includeIcc: true,
+        includeUnknownAncillary: true,
+        includeTrailingBytes: true,
+      }),
       options: { stripIccProfile: true },
     },
     {
-      name: 'webp-stripped',
+      name: 'webp-stripped-hostile',
       ext: 'webp',
-      input: mod.createSyntheticWebp({ includeIcc: true }),
+      input: mod.createSyntheticWebp({
+        includeIcc: true,
+        includeUnknownChunk: true,
+        includeTrailingBytes: true,
+      }),
       options: { stripIccProfile: true },
     },
   ];

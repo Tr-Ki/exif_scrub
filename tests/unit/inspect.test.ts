@@ -28,7 +28,7 @@ describe('inspectImageMetadata', () => {
     expect(byId.get('gps')?.valueText).not.toMatch(/https?:/i);
     expect(byId.get('thumbnail')?.risk).toBe('high');
     expect(byId.get('serial')?.risk).toBe('high');
-    expect(byId.get('device')?.valueText).toContain('CleanShot-Synth-X1');
+    expect(byId.get('device')?.valueText).toContain('ExifScrub-Synth-X1');
     expect(byId.get('author')?.valueText).toBe('Synthetic Author');
     expect(byId.get('software')?.valueText).toBe('SyntheticEditor 1.0');
   });

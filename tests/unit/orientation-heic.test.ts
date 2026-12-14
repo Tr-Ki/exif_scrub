@@ -99,6 +99,37 @@ describe('createBrowserPixelAdapter', () => {
     expect(fallback.data.byteLength).toBeGreaterThan(20);
   });
 
+  it('rejects decompression-bomb headers BEFORE invoking createImageBitmap', async () => {
+    const decodeSpy = vi.fn();
+    vi.stubGlobal('createImageBitmap', decodeSpy);
+
+    // Crafted PNG header claiming 20000 x 20000 pixels (400 MP > 100 MP limit)
+    const bombPng = new Uint8Array(24);
+    bombPng.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52], 0);
+    const view = new DataView(bombPng.buffer);
+    view.setUint32(16, 20000, false);
+    view.setUint32(20, 20000, false);
+
+    const adapter = createBrowserPixelAdapter();
+    await expect(adapter.reencodeFallback(bombPng, 'image/png')).rejects.toMatchObject({
+      code: 'PIXEL_DIMENSIONS_EXCEEDED',
+    });
+    expect(decodeSpy).not.toHaveBeenCalled();
+
+    // Crafted WebP VP8X header claiming 20000 x 20000 pixels
+    const bombWebp = new Uint8Array(30);
+    bombWebp.set([0x52, 0x49, 0x46, 0x46, 22, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x58], 0);
+    // width - 1 = 19999 (0x4E1F -> 1F 4E 00)
+    bombWebp[24] = 0x1f;
+    bombWebp[25] = 0x4e;
+    bombWebp[27] = 0x1f;
+    bombWebp[28] = 0x4e;
+    await expect(adapter.reencodeFallback(bombWebp, 'image/webp')).rejects.toMatchObject({
+      code: 'PIXEL_DIMENSIONS_EXCEEDED',
+    });
+    expect(decodeSpy).not.toHaveBeenCalled();
+  });
+
   it('rejects oversized decoded bitmaps cleanly', async () => {
     const closeSpy = vi.fn();
     vi.stubGlobal(

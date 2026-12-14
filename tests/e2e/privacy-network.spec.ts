@@ -40,7 +40,7 @@ test('processes JPEG (Orientation=6), PNG, and WebP locally with zero network le
   });
 
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'CleanShot' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'ExifScrub' })).toBeVisible();
 
   // Verify strict CSP meta tag is present
   const cspContent = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
@@ -68,19 +68,19 @@ test('processes JPEG (Orientation=6), PNG, and WebP locally with zero network le
 
   // Exposure table checks (plain-text GPS, device, embedded thumbnail warning)
   await expect(page.getByText('10.000000° N, 106.000000° E').first()).toBeVisible();
-  await expect(page.getByText('TestCam Corp CleanShot-Synth-X1').first()).toBeVisible();
+  await expect(page.getByText('TestCam Corp ExifScrub-Synth-X1').first()).toBeVisible();
   await expect(page.getByText('Hiển thị tọa độ văn bản — không nhúng bản đồ bên thứ ba').first()).toBeVisible();
 
   // Capture Light Mode screenshot (with exposure table visible)
   await page.screenshot({
-    path: join(ARTIFACT_DIR, 'cleanshot-phase1-light.png'),
+    path: join(ARTIFACT_DIR, 'exif-scrub-phase1-light.png'),
     fullPage: true,
   });
 
   // Switch first card to Before/After Compare tab & verify orientation-6 rotated dimensions (8x16)
   const firstCard = page.locator('li.file-card').first();
   await firstCard.getByRole('tab', { name: 'So sánh Trước / Sau' }).click();
-  const afterImg = firstCard.getByRole('img', { name: /Ảnh đã xóa metadata cleanshot-/ });
+  const afterImg = firstCard.getByRole('img', { name: /Ảnh đã xóa metadata exif-scrub-/ });
   await expect(afterImg).toBeVisible();
   const dims = await afterImg.evaluate((el) => {
     const img = el as HTMLImageElement;
@@ -93,7 +93,7 @@ test('processes JPEG (Orientation=6), PNG, and WebP locally with zero network le
   await page.getByRole('button', { name: 'Chuyển sang giao diện tối' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.screenshot({
-    path: join(ARTIFACT_DIR, 'cleanshot-phase1-dark.png'),
+    path: join(ARTIFACT_DIR, 'exif-scrub-phase1-dark.png'),
     fullPage: true,
   });
 
@@ -102,7 +102,7 @@ test('processes JPEG (Orientation=6), PNG, and WebP locally with zero network le
     page.waitForEvent('download'),
     firstCard.getByRole('link', { name: /Tải ảnh sạch/ }).click(),
   ]);
-  expect(singleDownload.suggestedFilename()).toMatch(/^cleanshot-[0-9a-f]{24}\.jpg$/);
+  expect(singleDownload.suggestedFilename()).toMatch(/^exif-scrub-[0-9a-f]{24}\.jpg$/);
   expect(singleDownload.suggestedFilename()).not.toContain('SECRET_HOME');
 
   // Batch ZIP download: randomized zip name + verify contents have 0 GPS
@@ -110,7 +110,7 @@ test('processes JPEG (Orientation=6), PNG, and WebP locally with zero network le
     page.waitForEvent('download'),
     page.getByRole('button', { name: /Tải tất cả \(\.zip\)/ }).click(),
   ]);
-  expect(zipDownload.suggestedFilename()).toMatch(/^cleanshot-batch-[0-9a-f]{24}\.zip$/);
+  expect(zipDownload.suggestedFilename()).toMatch(/^exif-scrub-batch-[0-9a-f]{24}\.zip$/);
   const zipPath = await zipDownload.path();
   expect(zipPath).toBeTruthy();
   if (zipPath) {
@@ -119,7 +119,7 @@ test('processes JPEG (Orientation=6), PNG, and WebP locally with zero network le
     const names = Object.keys(unzipped);
     expect(names).toHaveLength(3);
     for (const name of names) {
-      expect(name).toMatch(/^cleanshot-[0-9a-f]{24}\.(jpg|png|webp)$/);
+      expect(name).toMatch(/^exif-scrub-[0-9a-f]{24}\.(jpg|png|webp)$/);
       const fileData = unzipped[name];
       if (fileData && name.endsWith('.jpg')) {
         expect(await exifr.parse(fileData, { gps: true }).catch(() => undefined)).toBeUndefined();

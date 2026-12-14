@@ -1,8 +1,9 @@
 import exifr from 'exifr';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanImageBuffer, MAX_FILE_BYTES } from '../../src/core/clean';
 import { applyExifOrientationTransform, assertPixelBounds, getOrientedDimensions, PixelAdapterError } from '../../src/core/orientation';
 import type { PixelEncodeAdapter } from '../../src/core/types';
+import * as verifyMod from '../../src/core/verify';
 import {
   buildBaselineGrayJpegBody,
   createCorruptFixtures,
@@ -39,6 +40,10 @@ function createMockPixelAdapter(): PixelEncodeAdapter {
 }
 
 describe('cleanImageBuffer pipeline', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('losslessly cleans JPEG Orientation=1 and passes verification', async () => {
     const input = createSyntheticJpeg({ orientation: 1, includeThumbnail: true });
     const result = await cleanImageBuffer(input, { stripIccProfile: true });
@@ -100,8 +105,38 @@ describe('cleanImageBuffer pipeline', () => {
     }
   });
 
-  it('rejects empty, unsupported, and oversized files cleanly', async () => {
-    const { empty, fakeJpg } = createCorruptFixtures();
+  it('rejects empty, unsupported, corrupt, bad-length, and oversized files cleanly without throwing', async () => {
+    const {
+      empty,
+      fakeJpg,
+      truncatedJpeg,
+      jpegInvalidSegLen,
+      jpegOverflowSegLen,
+      jpegDuplicateSoiSmuggle,
+      jpegMissingSof,
+      pngInvalidChunkLen,
+      pngCorruptIhdr,
+      webpTruncatedRiff,
+      webpBadVp8xSize,
+    } = createCorruptFixtures();
+
+    for (const hostile of [
+      empty,
+      fakeJpg,
+      truncatedJpeg,
+      jpegInvalidSegLen,
+      jpegOverflowSegLen,
+      jpegDuplicateSoiSmuggle,
+      jpegMissingSof,
+      pngInvalidChunkLen,
+      pngCorruptIhdr,
+      webpTruncatedRiff,
+      webpBadVp8xSize,
+    ]) {
+      const res = await cleanImageBuffer(hostile, { stripIccProfile: true });
+      expect(res.ok).toBe(false);
+    }
+
     const rEmpty = await cleanImageBuffer(empty, { stripIccProfile: true });
     expect(rEmpty.ok).toBe(false);
     if (!rEmpty.ok) {
@@ -137,6 +172,57 @@ describe('cleanImageBuffer pipeline', () => {
     expect(rOrientNoAdapter.ok).toBe(false);
     if (!rOrientNoAdapter.ok) {
       expect(rOrientNoAdapter.code).toBe('CANVAS_UNAVAILABLE');
+    }
+  });
+
+  it('fails closed with VERIFICATION_FAILED if post-clean output still contains metadata', async () => {
+    const verifySpy = vi.spyOn(verifyMod, 'verifyCleanImage').mockResolvedValue({
+      verified: false,
+      gpsFieldCount: 1,
+      deviceFieldCount: 0,
+      hasThumbnail: false,
+      remainingMarkers: ['APP1 (EXIF)'],
+      summaryVi: 'Mock leftover GPS',
+    });
+
+    const res = await cleanImageBuffer(createSyntheticJpeg({ orientation: 1 }), { stripIccProfile: true });
+    verifySpy.mockRestore();
+
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.code).toBe('VERIFICATION_FAILED');
+    }
+
+    const oomAdapter: PixelEncodeAdapter = {
+      bakeOrientationToJpeg: () => {
+        throw new PixelAdapterError('PIXEL_DIMENSIONS_EXCEEDED', 'Too large');
+      },
+      encodeRgbaToJpeg: async () => Promise.resolve(buildClean16x8Jpeg()),
+      reencodeFallback: async () => Promise.resolve({ data: buildClean16x8Jpeg(), mime: 'image/jpeg' }),
+    };
+    const rOom = await cleanImageBuffer(createSyntheticJpeg({ orientation: 6 }), { stripIccProfile: true }, oomAdapter);
+    expect(rOom.ok).toBe(false);
+    if (!rOom.ok) {
+      expect(rOom.code).toBe('PIXEL_DIMENSIONS_EXCEEDED');
+    }
+  });
+
+  it('cleans HEIC through convertHeicToJpeg + stripJpegMetadata + verification', async () => {
+    const heicMod = await import('../../src/core/heic');
+    const spy = vi.spyOn(heicMod, 'convertHeicToJpeg').mockResolvedValue(buildClean16x8Jpeg());
+    const heicHeader = new Uint8Array(24);
+    new DataView(heicHeader.buffer).setUint32(0, 24, false);
+    heicHeader.set([0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63], 4);
+
+    const res = await cleanImageBuffer(heicHeader, { stripIccProfile: true }, createMockPixelAdapter());
+    spy.mockRestore();
+
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.inputFormat).toBe('heic');
+      expect(res.outputFormat).toBe('jpeg');
+      expect(res.stripReport.reencodeReason).toBe('heic-convert');
+      expect(res.verification.verified).toBe(true);
     }
   });
 

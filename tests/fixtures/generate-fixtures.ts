@@ -8,6 +8,11 @@ export interface SyntheticJpegOptions {
   includeXmp?: boolean;
   includeIptc?: boolean;
   includeCom?: boolean;
+  includeApp11C2pa?: boolean;
+  includeUnknownApp?: boolean;
+  includeAdobeApp14?: boolean;
+  includeJfifThumbnail?: boolean;
+  includeTrailingJpegWithExif?: boolean;
   gpsLatDeg?: number;
   gpsLonDeg?: number;
 }
@@ -337,7 +342,7 @@ export function buildSyntheticExifTiff(options: SyntheticJpegOptions = {}): Uint
     ifd0Offset,
     [
       { tag: 0x010f, type: 2, count: 13, inlineOrData: cString('TestCam Corp') },
-      { tag: 0x0110, type: 2, count: 19, inlineOrData: cString('CleanShot-Synth-X1') },
+      { tag: 0x0110, type: 2, count: 19, inlineOrData: cString('ExifScrub-Synth-X1') },
       { tag: 0x0112, type: 3, count: 1, inlineOrData: u16Bytes(orientation) },
       { tag: 0x0131, type: 2, count: 20, inlineOrData: cString('SyntheticEditor 1.0') },
       { tag: 0x0132, type: 2, count: 20, inlineOrData: cString('2026:01:15 10:30:00') },
@@ -418,6 +423,14 @@ export function createSyntheticJpeg(options: SyntheticJpegOptions = {}): Uint8Ar
   const parts: Uint8Array[] = [new Uint8Array([0xff, 0xd8])];
   const { header, scanData } = buildBaselineGrayJpegBody(2, 1);
 
+  if (options.includeJfifThumbnail) {
+    // 14-byte JFIF header with Xthumb=2, Ythumb=2 followed by 12 RGB thumbnail bytes
+    const jfifWithThumb = new Uint8Array(14 + 12);
+    jfifWithThumb.set([0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 2, 2], 0);
+    jfifWithThumb.fill(0x7f, 14);
+    parts.push(makeJpegSegment(0xe0, jfifWithThumb));
+  }
+
   const exifPayload = concatBytes([asciiBytes('Exif\0\0'), buildSyntheticExifTiff(options)]);
   parts.push(makeJpegSegment(0xe1, exifPayload));
 
@@ -440,11 +453,49 @@ export function createSyntheticJpeg(options: SyntheticJpegOptions = {}): Uint8Ar
     parts.push(makeJpegSegment(0xe2, mpfPayload));
   }
 
+  if (options.includeApp11C2pa) {
+    // JUMBF / C2PA box inside APP11 (0xEB)
+    const jumbfPayload = concatBytes([
+      asciiBytes('JP'),
+      new Uint8Array([0x00, 0x01, 0x00, 0x00, 0x00, 0x01]),
+      asciiBytes('jumbc2paSyntheticC2paManifestSecret'),
+    ]);
+    parts.push(makeJpegSegment(0xeb, jumbfPayload));
+  }
+
+  if (options.includeUnknownApp) {
+    parts.push(makeJpegSegment(0xe7, asciiBytes('APP7_VENDOR_SECRET')));
+    parts.push(makeJpegSegment(0xec, asciiBytes('APP12_DUCKY_SECRET')));
+    parts.push(makeJpegSegment(0xef, asciiBytes('APP15_PRIVATE_SECRET')));
+  }
+
+  if (options.includeAdobeApp14) {
+    // Valid 12-byte Adobe Tech Note #5116 APP14 payload: 'Adobe' + ver(100) + flags0 + flags1 + ColorTransform(1)
+    parts.push(
+      makeJpegSegment(
+        0xee,
+        concatBytes([asciiBytes('Adobe'), new Uint8Array([0x00, 0x64, 0x00, 0x00, 0x00, 0x00, 0x01])]),
+      ),
+    );
+  }
+
   if (options.includeCom ?? true) {
     parts.push(makeJpegSegment(0xfe, asciiBytes('Synthetic camera comment')));
   }
 
   parts.push(header, scanData, new Uint8Array([0xff, 0xd9]));
+
+  if (options.includeTrailingJpegWithExif) {
+    // Appended secondary JPEG (e.g. MPF sub-image / gain map) carrying its own EXIF GPS + thumbnail after EOI
+    const secondary = createSyntheticJpeg({
+      orientation: 1,
+      includeThumbnail: true,
+      includeIcc: false,
+      includeMpf: false,
+    });
+    parts.push(secondary);
+  }
+
   return concatBytes(parts);
 }
 
@@ -512,7 +563,9 @@ function makePngChunk(type: string, data: Uint8Array): Uint8Array {
   return out;
 }
 
-export function createSyntheticPng(options: { includeIcc?: boolean } = {}): Uint8Array {
+export function createSyntheticPng(
+  options: { includeIcc?: boolean; includeUnknownAncillary?: boolean; includeTrailingBytes?: boolean } = {},
+): Uint8Array {
   const sig = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   const ihdrData = new Uint8Array(13);
   const ihdrView = new DataView(ihdrData.buffer);
@@ -542,6 +595,12 @@ export function createSyntheticPng(options: { includeIcc?: boolean } = {}): Uint
   chunks.push(makePngChunk('zTXt', concatBytes([asciiBytes('Software\0'), new Uint8Array([0]), zlibSync(asciiBytes('SyntheticEditor'))])));
   chunks.push(makePngChunk('tIME', new Uint8Array([0x07, 0xea, 1, 15, 10, 30, 0])));
 
+  if (options.includeUnknownAncillary) {
+    chunks.push(makePngChunk('caBX', asciiBytes('SyntheticC2paPngPayload')));
+    chunks.push(makePngChunk('prVt', asciiBytes('PrivateVendorTagSecret')));
+    chunks.push(makePngChunk('iDOT', new Uint8Array([0, 0, 0, 2, 0, 0, 0, 1])));
+  }
+
   // 8 scanlines of 16 RGB pixels
   const rawScanlines = new Uint8Array(8 * (1 + 16 * 3));
   for (let y = 0; y < 8; y++) {
@@ -555,7 +614,28 @@ export function createSyntheticPng(options: { includeIcc?: boolean } = {}): Uint
   }
   chunks.push(makePngChunk('IDAT', zlibSync(rawScanlines)));
   chunks.push(makePngChunk('IEND', new Uint8Array(0)));
+  if (options.includeTrailingBytes) {
+    chunks.push(asciiBytes('TRAILING_PNG_PAYLOAD_SECRET'));
+  }
   return concatBytes(chunks);
+}
+
+export function createPngWithUnknownCriticalChunk(): Uint8Array {
+  const sig = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const ihdrData = new Uint8Array(13);
+  const ihdrView = new DataView(ihdrData.buffer);
+  ihdrView.setUint32(0, 16, false);
+  ihdrView.setUint32(4, 8, false);
+  ihdrData[8] = 8;
+  ihdrData[9] = 2;
+  const rawScanlines = new Uint8Array(8 * (1 + 16 * 3));
+  return concatBytes([
+    sig,
+    makePngChunk('IHDR', ihdrData),
+    makePngChunk('CgBI', new Uint8Array([0x50, 0x00, 0x20, 0x02])),
+    makePngChunk('IDAT', zlibSync(rawScanlines)),
+    makePngChunk('IEND', new Uint8Array(0)),
+  ]);
 }
 
 function makeRiffChunk(fourCC: string, data: Uint8Array): Uint8Array {
@@ -617,7 +697,9 @@ function buildMinimalVp8l16x8Payload(): Uint8Array {
   return bw.flush();
 }
 
-export function createSyntheticWebp(options: { includeIcc?: boolean } = {}): Uint8Array {
+export function createSyntheticWebp(
+  options: { includeIcc?: boolean; includeUnknownChunk?: boolean; includeTrailingBytes?: boolean } = {},
+): Uint8Array {
   const includeIcc = options.includeIcc ?? true;
   const vp8xPayload = new Uint8Array(10);
   // Flags: bit 2 (0x04) XMP, bit 3 (0x08) EXIF, bit 5 (0x20) ICCP
@@ -641,8 +723,42 @@ export function createSyntheticWebp(options: { includeIcc?: boolean } = {}): Uin
       ),
     ),
   );
+  if (options.includeUnknownChunk) {
+    chunks.push(makeRiffChunk('C2PA', asciiBytes('SyntheticC2paWebp')));
+    chunks.push(makeRiffChunk('JUNK', asciiBytes('HiddenJunkChunk')));
+  }
 
   const body = concatBytes(chunks);
+  const riff = new Uint8Array(12 + body.length);
+  riff.set(asciiBytes('RIFF'), 0);
+  new DataView(riff.buffer).setUint32(4, 4 + body.length, true);
+  riff.set(asciiBytes('WEBP'), 8);
+  riff.set(body, 12);
+  if (options.includeTrailingBytes) {
+    return concatBytes([riff, asciiBytes('TRAILING_WEBP_SECRET')]);
+  }
+  return riff;
+}
+
+export function createAnimatedWebpWithSmuggledExif(): Uint8Array {
+  const vp8xPayload = new Uint8Array(10);
+  vp8xPayload[0] = 0x02; // animation bit
+  vp8xPayload[4] = 15;
+  vp8xPayload[7] = 7;
+  const animPayload = new Uint8Array(6);
+  const anmfHeader = new Uint8Array(16);
+  anmfHeader[6] = 15;
+  anmfHeader[9] = 7;
+  const anmfPayload = concatBytes([
+    anmfHeader,
+    makeRiffChunk('VP8L', buildMinimalVp8l16x8Payload()),
+    makeRiffChunk('EXIF', buildSyntheticExifTiff({ includeThumbnail: false })),
+  ]);
+  const body = concatBytes([
+    makeRiffChunk('VP8X', vp8xPayload),
+    makeRiffChunk('ANIM', animPayload),
+    makeRiffChunk('ANMF', anmfPayload),
+  ]);
   const riff = new Uint8Array(12 + body.length);
   riff.set(asciiBytes('RIFF'), 0);
   new DataView(riff.buffer).setUint32(4, 4 + body.length, true);
@@ -656,11 +772,40 @@ export function createCorruptFixtures(): {
   fakeJpg: Uint8Array;
   truncatedJpeg: Uint8Array;
   truncatedPng: Uint8Array;
+  jpegInvalidSegLen: Uint8Array;
+  jpegOverflowSegLen: Uint8Array;
+  jpegDuplicateSoiSmuggle: Uint8Array;
+  jpegMissingSof: Uint8Array;
+  pngInvalidChunkLen: Uint8Array;
+  pngCorruptIhdr: Uint8Array;
+  webpTruncatedRiff: Uint8Array;
+  webpBadVp8xSize: Uint8Array;
 } {
+  const validPng = createSyntheticPng({ includeIcc: false });
+  const badIhdrPng = new Uint8Array(validPng);
+  badIhdrPng[11] = 14; // corrupt IHDR length != 13
+
+  const badLenWebp = createSyntheticWebp({ includeIcc: false });
+  new DataView(badLenWebp.buffer).setUint32(4, badLenWebp.length + 500, true);
+
+  const badVp8x = createSyntheticWebp({ includeIcc: false });
+  badVp8x[16] = 9; // VP8X size != 10
+
   return {
     empty: new Uint8Array(0),
     fakeJpg: asciiBytes('NOT_A_REAL_IMAGE_FILE'),
     truncatedJpeg: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]),
     truncatedPng: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]),
+    jpegInvalidSegLen: new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0x00, 0x01, 0x00, 0x00, 0xff, 0xd9, 0x00, 0x00]),
+    jpegOverflowSegLen: new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0xff, 0xff, 0x45, 0x78, 0x69, 0x66, 0xff, 0xd9]),
+    jpegDuplicateSoiSmuggle: new Uint8Array([0xff, 0xd8, 0xff, 0xd8, 0x00, 0x08, 0x53, 0x45, 0x43, 0x52, 0x45, 0x54, 0xff, 0xd9]),
+    jpegMissingSof: new Uint8Array([0xff, 0xd8, 0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00, 0xff, 0xd9]),
+    pngInvalidChunkLen: concatBytes([
+      new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      new Uint8Array([0x00, 0x00, 0x99, 0x99, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01]),
+    ]),
+    pngCorruptIhdr: badIhdrPng,
+    webpTruncatedRiff: badLenWebp,
+    webpBadVp8xSize: badVp8x,
   };
 }
