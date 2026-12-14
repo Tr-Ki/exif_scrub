@@ -1,0 +1,166 @@
+import { unzipSync } from 'fflate';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MAX_FILE_BYTES } from '../../src/core/clean';
+import { BatchProcessor, type WorkerLike } from '../../src/workers/batch';
+import type { WorkerCleanResponse } from '../../src/workers/clean.worker';
+import { ObjectUrlRegistry } from '../../src/workers/object-urls';
+import { buildCleanedZip } from '../../src/workers/zip';
+import { createSyntheticJpeg, createSyntheticPng } from '../fixtures/generate-fixtures';
+
+describe('ObjectUrlRegistry', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('tracks created ObjectURLs and revokes individually or all at once', () => {
+    let seq = 0;
+    const createSpy = vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:cleanshot/${++seq}`);
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+
+    const reg = new ObjectUrlRegistry();
+    const u1 = reg.create(new Blob(['a']));
+    const u2 = reg.create(new Blob(['b']));
+    expect(reg.size).toBe(2);
+    expect(createSpy).toHaveBeenCalledTimes(2);
+
+    reg.revoke(u1);
+    expect(reg.size).toBe(1);
+    expect(revokeSpy).toHaveBeenCalledWith(u1);
+
+    // Revoking unknown or already-revoked URL is a safe no-op
+    reg.revoke(u1);
+    reg.revoke(undefined);
+    expect(revokeSpy).toHaveBeenCalledTimes(1);
+
+    reg.revokeAll();
+    expect(reg.size).toBe(0);
+    expect(revokeSpy).toHaveBeenCalledWith(u2);
+  });
+});
+
+describe('buildCleanedZip', () => {
+  it('bundles files in Store mode with randomized zip filename and exact byte integrity', () => {
+    const jpeg = createSyntheticJpeg();
+    const png = createSyntheticPng();
+    const zip = buildCleanedZip([
+      { filename: 'cleanshot-0001.jpg', data: jpeg },
+      { filename: 'cleanshot-0002.png', data: png },
+    ]);
+
+    expect(zip.filename).toMatch(/^cleanshot-batch-[0-9a-f]{24}\.zip$/);
+    const extracted = unzipSync(zip.data);
+    expect(Object.keys(extracted).sort()).toEqual(['cleanshot-0001.jpg', 'cleanshot-0002.png']);
+    expect(extracted['cleanshot-0001.jpg']).toEqual(jpeg);
+    expect(extracted['cleanshot-0002.png']).toEqual(png);
+  });
+});
+
+describe('BatchProcessor', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function stubBlobUrls() {
+    let seq = 0;
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:test/${++seq}`);
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    return { revokeSpy };
+  }
+
+  function makeFileWithBuffer(bytes: Uint8Array, name: string, type: string): File {
+    const file = new File([new Uint8Array(bytes)], name, { type });
+    if (typeof file.arrayBuffer !== 'function') {
+      Object.defineProperty(file, 'arrayBuffer', {
+        value: () => Promise.resolve(new Uint8Array(bytes).buffer),
+      });
+    }
+    return file;
+  }
+
+  it('processes valid JPEG and PNG files, revokes ObjectURLs on remove and clear', async () => {
+    const { revokeSpy } = stubBlobUrls();
+    const processor = new BatchProcessor(() => null);
+
+    const jpgFile = makeFileWithBuffer(createSyntheticJpeg({ orientation: 1, includeThumbnail: true }), 'IMG_001.JPG', 'image/jpeg');
+    const pngFile = makeFileWithBuffer(createSyntheticPng(), 'shot.png', 'image/png');
+
+    processor.enqueueFiles([jpgFile, pngFile], { stripIccProfile: true });
+
+    await vi.waitFor(() => {
+      const items = processor.getItems();
+      expect(items).toHaveLength(2);
+      expect(items.every((i) => i.status === 'done')).toBe(true);
+    });
+
+    const items = processor.getItems();
+    const jpgItem = items[0];
+    expect(jpgItem?.result?.verification.verified).toBe(true);
+    expect(jpgItem?.result?.randomName).toMatch(/^cleanshot-[0-9a-f]{24}\.jpg$/);
+    // jpgItem has beforeUrl + afterUrl + thumbnailUrl; pngItem has beforeUrl + afterUrl
+    expect(processor.activeObjectUrlCount).toBe(5);
+
+    if (jpgItem) {
+      processor.removeItem(jpgItem.id);
+    }
+    expect(processor.activeObjectUrlCount).toBe(2);
+    expect(revokeSpy).toHaveBeenCalledTimes(3);
+
+    processor.dispose();
+    expect(processor.activeObjectUrlCount).toBe(0);
+    expect(revokeSpy).toHaveBeenCalledTimes(5);
+  });
+
+  it('rejects empty and oversized files cleanly without crashing queue', () => {
+    stubBlobUrls();
+    const processor = new BatchProcessor(() => null);
+
+    const emptyFile = new File([], 'empty.jpg', { type: 'image/jpeg' });
+    const fakeBigFile = {
+      name: 'huge.jpg',
+      size: MAX_FILE_BYTES + 1024,
+      type: 'image/jpeg',
+    } as unknown as File;
+
+    processor.enqueueFiles([emptyFile, fakeBigFile], { stripIccProfile: true });
+
+    const items = processor.getItems();
+    expect(items).toHaveLength(2);
+    expect(items[0]?.status).toBe('error');
+    expect(items[0]?.error?.code).toBe('CORRUPT_HEADER');
+    expect(items[1]?.status).toBe('error');
+    expect(items[1]?.error?.code).toBe('FILE_TOO_LARGE');
+    processor.dispose();
+  });
+
+  it('uses Worker when provided and terminates on dispose', async () => {
+    stubBlobUrls();
+    const terminateSpy = vi.fn();
+    const fakeWorker: WorkerLike = {
+      onmessage: null,
+      onerror: null,
+      terminate: terminateSpy,
+      postMessage(req) {
+        setTimeout(() => {
+          fakeWorker.onmessage?.({
+            data: {
+              id: req.id,
+              outcome: { ok: false, code: 'UNSUPPORTED_FORMAT', detail: 'Mock worker error' },
+            },
+          } as MessageEvent<WorkerCleanResponse>);
+        }, 0);
+      },
+    };
+
+    const processor = new BatchProcessor(() => fakeWorker);
+    const f = makeFileWithBuffer(createSyntheticPng(), 'a.png', 'image/png');
+    processor.enqueueFiles([f], { stripIccProfile: true });
+
+    await vi.waitFor(() => {
+      expect(processor.getItems()[0]?.status).toBe('error');
+    });
+    expect(processor.getItems()[0]?.error?.code).toBe('UNSUPPORTED_FORMAT');
+
+    processor.dispose();
+    expect(terminateSpy).toHaveBeenCalledTimes(1);
+  });
+});
