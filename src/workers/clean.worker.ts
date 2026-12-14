@@ -1,12 +1,23 @@
 import { cleanImageBuffer } from '../core/clean';
 import { createBrowserPixelAdapter } from '../core/orientation';
+import { redactAndCleanImage, type RedactionRegion } from '../core/redact';
 import type { CleanOptions, CleanOutcome } from '../core/types';
 
-export interface WorkerCleanRequest {
-  readonly id: string;
-  readonly buffer: ArrayBuffer;
-  readonly options: CleanOptions;
-}
+export type WorkerCleanRequest =
+  | {
+      readonly action?: 'clean';
+      readonly id: string;
+      readonly buffer: ArrayBuffer;
+      readonly options: CleanOptions;
+    }
+  | {
+      readonly action: 'redact';
+      readonly id: string;
+      readonly buffer: ArrayBuffer;
+      readonly sourceFormat: 'jpeg' | 'png' | 'webp';
+      readonly regions: readonly RedactionRegion[];
+      readonly options: CleanOptions;
+    };
 
 export interface WorkerCleanResponse {
   readonly id: string;
@@ -21,9 +32,12 @@ function toOwnedArrayBuffer(bytes: Uint8Array): ArrayBuffer {
 }
 
 self.onmessage = async (event: MessageEvent<WorkerCleanRequest>) => {
-  const { id, buffer, options } = event.data;
+  const req = event.data;
   const adapter = createBrowserPixelAdapter();
-  const outcome = await cleanImageBuffer(new Uint8Array(buffer), options, adapter);
+  const outcome =
+    req.action === 'redact'
+      ? await redactAndCleanImage(new Uint8Array(req.buffer), req.sourceFormat, req.regions, req.options, adapter)
+      : await cleanImageBuffer(new Uint8Array(req.buffer), req.options, adapter);
 
   const transferables: Transferable[] = [];
   if (outcome.ok) {
@@ -36,7 +50,7 @@ self.onmessage = async (event: MessageEvent<WorkerCleanRequest>) => {
     }
 
     const response: WorkerCleanResponse = {
-      id,
+      id: req.id,
       outcome: {
         ...outcome,
         data: new Uint8Array(dataBuf),
@@ -50,6 +64,6 @@ self.onmessage = async (event: MessageEvent<WorkerCleanRequest>) => {
     return;
   }
 
-  const response: WorkerCleanResponse = { id, outcome };
+  const response: WorkerCleanResponse = { id: req.id, outcome };
   self.postMessage(response);
 };

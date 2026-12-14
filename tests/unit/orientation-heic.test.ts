@@ -97,6 +97,29 @@ describe('createBrowserPixelAdapter', () => {
     const fallback = await adapter.reencodeFallback(sampleOut, 'image/png');
     expect(fallback.mime).toBe('image/png');
     expect(fallback.data.byteLength).toBeGreaterThan(20);
+
+    const getImageDataSpy = vi.fn().mockReturnValue({
+      data: new Uint8ClampedArray(16 * 8 * 4).fill(200),
+      width: 16,
+      height: 8,
+    });
+    class FakeRedactCanvas extends FakeOffscreenCanvas {
+      override getContext() {
+        return {
+          transform: transformSpy,
+          drawImage: drawImageSpy,
+          putImageData: putImageDataSpy,
+          getImageData: getImageDataSpy,
+        };
+      }
+    }
+    vi.stubGlobal('OffscreenCanvas', FakeRedactCanvas);
+    const redacted = await adapter.redactImageToBuffer?.(sampleOut, 'image/jpeg', [
+      { x: 0, y: 0, width: 4, height: 4, mode: 'blackout' },
+    ]);
+    expect(redacted?.mime).toBe('image/jpeg');
+    expect(getImageDataSpy).toHaveBeenCalledTimes(1);
+    expect(putImageDataSpy).toHaveBeenCalledTimes(2);
   });
 
   it('rejects decompression-bomb headers BEFORE invoking createImageBitmap', async () => {

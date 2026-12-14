@@ -1,0 +1,167 @@
+import { createRandomFilename } from './filename';
+import { formatToExtension, formatToMime } from './format';
+import { inspectImageMetadata } from './inspect';
+import { stripJpegMetadata } from './jpeg';
+import { PixelAdapterError } from './orientation';
+import { stripPngMetadata } from './png';
+import type { CleanOptions, CleanOutcome, PixelEncodeAdapter, PixelRedactRegion } from './types';
+import { verifyCleanImage } from './verify';
+
+export type RedactionRegion = PixelRedactRegion;
+
+const MIN_PIXELATE_BLOCK_SIZE = 16;
+
+/**
+ * Permanently applies destructive pixel redaction directly onto RGBA pixel data.
+ * Only solid blackout (#000000) and large-block pixelation (>= 16px blocks) are supported;
+ * Gaussian blur is intentionally excluded because blur kernels can be partially inverted.
+ */
+export function applyRedactionsToRgba(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+  regions: readonly RedactionRegion[],
+): void {
+  if (width <= 0 || height <= 0 || rgba.length < width * height * 4) {
+    return;
+  }
+
+  for (const region of regions) {
+    const x0 = Math.max(0, Math.floor(region.x));
+    const y0 = Math.max(0, Math.floor(region.y));
+    const x1 = Math.min(width, Math.ceil(region.x + region.width));
+    const y1 = Math.min(height, Math.ceil(region.y + region.height));
+    const boxW = x1 - x0;
+    const boxH = y1 - y0;
+    if (boxW <= 0 || boxH <= 0) {
+      continue;
+    }
+
+    if (region.mode === 'blackout') {
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          const idx = (y * width + x) * 4;
+          rgba[idx] = 0;
+          rgba[idx + 1] = 0;
+          rgba[idx + 2] = 0;
+          rgba[idx + 3] = 255;
+        }
+      }
+      continue;
+    }
+
+    // Large-block pixelate: block size at least 16px, scaling up for large boxes so fine text/barcodes cannot be recovered
+    const blockSize = Math.max(MIN_PIXELATE_BLOCK_SIZE, Math.round(Math.min(boxW, boxH) / 4));
+    for (let by = y0; by < y1; by += blockSize) {
+      const cellYEnd = Math.min(y1, by + blockSize);
+      for (let bx = x0; bx < x1; bx += blockSize) {
+        const cellXEnd = Math.min(x1, bx + blockSize);
+        let sumR = 0;
+        let sumG = 0;
+        let sumB = 0;
+        let sumA = 0;
+        let count = 0;
+
+        for (let y = by; y < cellYEnd; y++) {
+          for (let x = bx; x < cellXEnd; x++) {
+            const idx = (y * width + x) * 4;
+            sumR += rgba[idx] ?? 0;
+            sumG += rgba[idx + 1] ?? 0;
+            sumB += rgba[idx + 2] ?? 0;
+            sumA += rgba[idx + 3] ?? 255;
+            count += 1;
+          }
+        }
+
+        const avgR = Math.round(sumR / count);
+        const avgG = Math.round(sumG / count);
+        const avgB = Math.round(sumB / count);
+        const avgA = Math.round(sumA / count);
+
+        for (let y = by; y < cellYEnd; y++) {
+          for (let x = bx; x < cellXEnd; x++) {
+            const idx = (y * width + x) * 4;
+            rgba[idx] = avgR;
+            rgba[idx + 1] = avgG;
+            rgba[idx + 2] = avgB;
+            rgba[idx + 3] = avgA;
+          }
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Enforces mandatory privacy pipeline order:
+ * 1. Bake redaction boxes permanently into image pixels (re-encode)
+ * 2. Strip ALL metadata including any browser-emitted chunks and EXIF thumbnails
+ * 3. Independently verify clean output (fail-closed)
+ * 4. Generate randomized output filename
+ */
+export async function redactAndCleanImage(
+  sourceBytes: Uint8Array,
+  sourceFormat: 'jpeg' | 'png' | 'webp',
+  regions: readonly RedactionRegion[],
+  options: CleanOptions,
+  adapter: PixelEncodeAdapter,
+): Promise<CleanOutcome> {
+  if (regions.length === 0) {
+    return {
+      ok: false,
+      code: 'CORRUPT_HEADER',
+      detail: 'Chưa có vùng che nào được chọn để áp dụng',
+    };
+  }
+  if (!adapter.redactImageToBuffer) {
+    return {
+      ok: false,
+      code: 'CANVAS_UNAVAILABLE',
+      detail: 'Thiếu bộ vẽ canvas để ghi đè điểm ảnh đã che',
+    };
+  }
+
+  try {
+    const beforeInspect = await inspectImageMetadata(sourceBytes, sourceFormat);
+    const encoded = await adapter.redactImageToBuffer(sourceBytes, formatToMime(sourceFormat), regions);
+    const outFormat: 'jpeg' | 'png' = encoded.mime === 'image/png' ? 'png' : 'jpeg';
+
+    const stripped =
+      outFormat === 'png'
+        ? stripPngMetadata(encoded.data, { stripIccProfile: true })
+        : stripJpegMetadata(encoded.data, { stripIccProfile: options.stripIccProfile });
+
+    if (!stripped.ok) {
+      return { ok: false, code: 'CORRUPT_HEADER', detail: stripped.reason };
+    }
+
+    const verification = await verifyCleanImage(stripped.data, outFormat, stripped.keptIccProfile);
+    if (!verification.verified) {
+      return { ok: false, code: 'VERIFICATION_FAILED', detail: verification.summaryVi };
+    }
+
+    return {
+      ok: true,
+      inputFormat: sourceFormat,
+      outputFormat: outFormat,
+      outputMime: outFormat === 'png' ? 'image/png' : 'image/jpeg',
+      data: stripped.data,
+      randomName: createRandomFilename(formatToExtension(outFormat)),
+      beforeInspect,
+      stripReport: {
+        removedMarkers: Array.from(new Set([...beforeInspect.rawMarkersFound, ...stripped.removedMarkers])),
+        keptIccProfile: stripped.keptIccProfile,
+        reencoded: true,
+        reencodeReason: 'redaction',
+        redacted: true,
+      },
+      verification,
+    };
+  } catch (err) {
+    if (err instanceof PixelAdapterError) {
+      return { ok: false, code: err.code, detail: err.message };
+    }
+    const detail = err instanceof Error ? err.message : 'Không thể áp dụng che vùng nhạy cảm';
+    return { ok: false, code: 'CORRUPT_HEADER', detail };
+  }
+}

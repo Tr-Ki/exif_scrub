@@ -29,7 +29,11 @@ export function CompareView({
           <h4 class="compare-pane-title">Trước (Tệp gốc)</h4>
           {beforeUrl ? (
             <img src={beforeUrl} alt={`Ảnh gốc ${originalName}`} class="compare-img" />
-          ) : null}
+          ) : (
+            <div class="notice-box" role="status">
+              Bản xem trước ảnh gốc chưa che đã được giải phóng khỏi RAM ngay sau khi áp dụng che vùng nhạy cảm.
+            </div>
+          )}
           <ul class="compare-meta-list">
             <li>
               Tên tệp gốc: <span class="mono-value">{originalName}</span>

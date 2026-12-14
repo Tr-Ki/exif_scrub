@@ -102,6 +102,9 @@ export function App(): JSX.Element {
                 onRemove={(id) => {
                   processor.removeItem(id);
                 }}
+                onApplyRedaction={(id, regions) => {
+                  void processor.applyRedaction(id, regions, { stripIccProfile });
+                }}
               />
             ))}
           </ul>

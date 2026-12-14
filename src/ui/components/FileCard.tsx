@@ -1,17 +1,20 @@
 import type { JSX } from 'preact';
 import { useState } from 'preact/hooks';
+import type { RedactionRegion } from '../../core/redact';
 import type { BatchItem } from '../../workers/batch';
 import { errorMessageVi, formatBytes } from '../i18n/vi';
 import { CompareView } from './CompareView';
 import { ExposureTable } from './ExposureTable';
+import { RedactionEditor } from './RedactionEditor';
 
 export interface FileCardProps {
   readonly item: BatchItem;
   readonly onRemove: (id: string) => void;
+  readonly onApplyRedaction: (id: string, regions: readonly RedactionRegion[]) => void;
 }
 
-export function FileCard({ item, onRemove }: FileCardProps): JSX.Element {
-  const [activeTab, setActiveTab] = useState<'exposure' | 'compare'>('exposure');
+export function FileCard({ item, onRemove, onApplyRedaction }: FileCardProps): JSX.Element {
+  const [activeTab, setActiveTab] = useState<'exposure' | 'redact' | 'compare'>('exposure');
 
   return (
     <li class="file-card" aria-label={`Tệp ${item.originalName}`}>
@@ -86,6 +89,17 @@ export function FileCard({ item, onRemove }: FileCardProps): JSX.Element {
             <button
               type="button"
               role="tab"
+              aria-selected={activeTab === 'redact'}
+              class={activeTab === 'redact' ? 'btn btn-primary btn-sm' : 'btn btn-sm'}
+              onClick={() => {
+                setActiveTab('redact');
+              }}
+            >
+              Che vùng nhạy cảm
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={activeTab === 'compare'}
               class={activeTab === 'compare' ? 'btn btn-primary btn-sm' : 'btn btn-sm'}
               onClick={() => {
@@ -98,6 +112,15 @@ export function FileCard({ item, onRemove }: FileCardProps): JSX.Element {
 
           {activeTab === 'exposure' ? (
             <ExposureTable inspect={item.result.beforeInspect} thumbnailUrl={item.thumbnailUrl} />
+          ) : activeTab === 'redact' && item.afterUrl ? (
+            <RedactionEditor
+              afterUrl={item.afterUrl}
+              filename={item.result.randomName}
+              onApplyRedaction={(regions) => {
+                onApplyRedaction(item.id, regions);
+                setActiveTab('compare');
+              }}
+            />
           ) : (
             <CompareView
               originalName={item.originalName}

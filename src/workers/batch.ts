@@ -1,5 +1,6 @@
 import { cleanImageBuffer, LARGE_FILE_WARN_BYTES, MAX_FILE_BYTES } from '../core/clean';
 import { createBrowserPixelAdapter } from '../core/orientation';
+import { redactAndCleanImage, type RedactionRegion } from '../core/redact';
 import type { CleanErrorCode, CleanOptions, CleanOutcome, CleanSuccess } from '../core/types';
 import type { WorkerCleanRequest, WorkerCleanResponse } from './clean.worker';
 import { ObjectUrlRegistry } from './object-urls';
@@ -297,6 +298,85 @@ export class BatchProcessor {
       afterUrl,
       thumbnailUrl,
       result: outcome,
+    });
+    this.emit();
+  }
+
+  /**
+   * Rebuilds the image from redacted pixels, strips metadata/thumbnails, verifies clean output,
+   * and immediately revokes any lingering unredacted ObjectURLs (beforeUrl, old afterUrl, thumbnailUrl).
+   */
+  async applyRedaction(id: string, regions: readonly RedactionRegion[], options: CleanOptions): Promise<void> {
+    const item = this.items.get(id);
+    if (!item || item.status !== 'done' || !item.result || this.isDisposed()) {
+      return;
+    }
+
+    const sourceBytes = item.result.data;
+    const sourceFormat = item.result.outputFormat;
+    const originalBeforeInspect = item.result.beforeInspect;
+    const previousRemoved = item.result.stripReport.removedMarkers;
+
+    this.items.set(id, { ...item, status: 'processing' });
+    this.emit();
+
+    const worker = this.ensureWorker();
+    let outcome: CleanOutcome;
+
+    if (!worker) {
+      outcome = await redactAndCleanImage(sourceBytes, sourceFormat, regions, options, createBrowserPixelAdapter());
+    } else {
+      const transferableBuf = new Uint8Array(sourceBytes).buffer;
+      outcome = await new Promise<CleanOutcome>((resolve) => {
+        this.pendingWorkerResolvers.set(id, resolve);
+        worker.postMessage(
+          { action: 'redact', id, buffer: transferableBuf, sourceFormat, regions, options },
+          [transferableBuf],
+        );
+      });
+      if (!outcome.ok && outcome.code === 'CANVAS_UNAVAILABLE') {
+        outcome = await redactAndCleanImage(sourceBytes, sourceFormat, regions, options, createBrowserPixelAdapter());
+      }
+    }
+
+    const latest = this.items.get(id);
+    if (!latest || this.isDisposed()) {
+      return;
+    }
+
+    if (!outcome.ok) {
+      this.items.set(id, {
+        ...latest,
+        status: 'error',
+        error: { code: outcome.code, detail: outcome.detail },
+      });
+      this.emit();
+      return;
+    }
+
+    // Revoke unredacted previews & old outputs immediately so only redacted clean bytes remain in RAM
+    this.urlRegistry.revoke(latest.beforeUrl);
+    this.urlRegistry.revoke(latest.afterUrl);
+    this.urlRegistry.revoke(latest.thumbnailUrl);
+
+    const newAfterBlob = new Blob([new Uint8Array(outcome.data)], { type: outcome.outputMime });
+    const newAfterUrl = this.urlRegistry.create(newAfterBlob);
+
+    this.items.set(id, {
+      ...latest,
+      status: 'done',
+      beforeUrl: undefined,
+      thumbnailUrl: undefined,
+      afterUrl: newAfterUrl,
+      result: {
+        ...outcome,
+        beforeInspect: originalBeforeInspect,
+        stripReport: {
+          ...outcome.stripReport,
+          removedMarkers: Array.from(new Set([...previousRemoved, ...outcome.stripReport.removedMarkers])),
+          redacted: true,
+        },
+      },
     });
     this.emit();
   }

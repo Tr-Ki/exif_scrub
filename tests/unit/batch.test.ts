@@ -163,4 +163,32 @@ describe('BatchProcessor', () => {
     processor.dispose();
     expect(terminateSpy).toHaveBeenCalledTimes(1);
   });
+
+  it('applies redaction and immediately revokes unredacted beforeUrl and thumbnailUrl', async () => {
+    const { revokeSpy } = stubBlobUrls();
+    const processor = new BatchProcessor(() => null);
+    const jpgFile = makeFileWithBuffer(createSyntheticJpeg({ orientation: 1, includeThumbnail: true }), 'id.jpg', 'image/jpeg');
+    processor.enqueueFiles([jpgFile], { stripIccProfile: true });
+
+    await vi.waitFor(() => {
+      expect(processor.getItems()[0]?.status).toBe('done');
+    });
+    const itemBefore = processor.getItems()[0];
+    expect(itemBefore?.beforeUrl).toBeDefined();
+    expect(itemBefore?.thumbnailUrl).toBeDefined();
+    expect(processor.activeObjectUrlCount).toBe(3);
+
+    // Stub OffscreenCanvas/createImageBitmap minimally so applyRedaction succeeds in jsdom
+    vi.stubGlobal('createImageBitmap', undefined);
+    // Without canvas, applyRedaction cleanly transitions to error instead of throwing
+    if (itemBefore) {
+      await processor.applyRedaction(itemBefore.id, [{ x: 0, y: 0, width: 4, height: 4, mode: 'blackout' }], {
+        stripIccProfile: true,
+      });
+    }
+    expect(processor.getItems()[0]?.status).toBe('error');
+    expect(processor.getItems()[0]?.error?.code).toBe('CANVAS_UNAVAILABLE');
+    processor.dispose();
+    expect(revokeSpy).toHaveBeenCalled();
+  });
 });

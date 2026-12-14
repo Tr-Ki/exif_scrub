@@ -52,6 +52,7 @@ export interface StripReport {
   readonly keptIccProfile: boolean;
   readonly reencoded: boolean;
   readonly reencodeReason: ReencodeReason;
+  readonly redacted?: boolean;
 }
 
 export interface VerificationResult {
@@ -93,6 +94,14 @@ export interface CleanFailure {
 
 export type CleanOutcome = CleanSuccess | CleanFailure;
 
+export interface PixelRedactRegion {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly mode: 'blackout' | 'pixelate';
+}
+
 export interface PixelEncodeAdapter {
   /**
    * Decodes image bytes, applies EXIF orientation rotation, and re-encodes as baseline JPEG.
@@ -106,4 +115,12 @@ export interface PixelEncodeAdapter {
    * Fallback canvas re-encode for malformed containers when binary stripping fails.
    */
   reencodeFallback(bytes: Uint8Array, sourceMime: string): Promise<{ data: Uint8Array; mime: 'image/jpeg' | 'image/png' }>;
+  /**
+   * Decodes image bytes, permanently bakes blackout/pixelate redactions into pixels, and re-encodes.
+   */
+  redactImageToBuffer?(
+    bytes: Uint8Array,
+    sourceMime: string,
+    regions: readonly PixelRedactRegion[],
+  ): Promise<{ data: Uint8Array; mime: 'image/jpeg' | 'image/png' }>;
 }
