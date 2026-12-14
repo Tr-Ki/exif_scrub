@@ -6,6 +6,8 @@ import { BatchToolbar } from './components/BatchToolbar';
 import { DropZone } from './components/DropZone';
 import { FileCard } from './components/FileCard';
 import { Header } from './components/Header';
+import { ShieldCheckIcon, LayersIcon } from './components/Icons';
+import { ThreatModelPage } from './components/ThreatModelPage';
 
 function detectPreferredTheme(): 'light' | 'dark' {
   if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
@@ -16,6 +18,7 @@ function detectPreferredTheme(): 'light' | 'dark' {
 
 export function App(): JSX.Element {
   const [theme, setTheme] = useState<'light' | 'dark'>(detectPreferredTheme);
+  const [activeView, setActiveView] = useState<'workspace' | 'threat-model'>('workspace');
   const [stripIccProfile, setStripIccProfile] = useState(true);
   const [items, setItems] = useState<readonly BatchItem[]>([]);
   const processor = useMemo(() => new BatchProcessor(), []);
@@ -82,37 +85,68 @@ export function App(): JSX.Element {
         }}
       />
 
-      <main>
-        <DropZone onFilesSelected={handleFilesSelected} />
-
-        <BatchToolbar
-          items={items}
-          onDownloadAllZip={handleDownloadAllZip}
-          onClearAll={() => {
-            processor.clearAll();
+      <nav class="main-nav" aria-label="Điều hướng chính">
+        <button
+          type="button"
+          class={activeView === 'workspace' ? 'btn btn-primary btn-sm' : 'btn btn-sm'}
+          aria-current={activeView === 'workspace' ? 'page' : undefined}
+          onClick={() => {
+            setActiveView('workspace');
           }}
-        />
+        >
+          <LayersIcon size={15} />
+          <span>Làm sạch tệp</span>
+        </button>
+        <button
+          type="button"
+          class={activeView === 'threat-model' ? 'btn btn-primary btn-sm' : 'btn btn-sm'}
+          aria-current={activeView === 'threat-model' ? 'page' : undefined}
+          onClick={() => {
+            setActiveView('threat-model');
+          }}
+        >
+          <ShieldCheckIcon size={15} />
+          <span>Mô hình mối đe dọa</span>
+        </button>
+      </nav>
 
-        {items.length > 0 ? (
-          <ul class="file-list" aria-label="Danh sách ảnh đã chọn">
-            {items.map((item) => (
-              <FileCard
-                key={item.id}
-                item={item}
-                onRemove={(id) => {
-                  processor.removeItem(id);
-                }}
-                onApplyRedaction={(id, regions) => {
-                  void processor.applyRedaction(id, regions, { stripIccProfile });
-                }}
-              />
-            ))}
-          </ul>
-        ) : null}
+      <main>
+        {activeView === 'threat-model' ? (
+          <ThreatModelPage />
+        ) : (
+          <>
+            <DropZone onFilesSelected={handleFilesSelected} />
+
+            <BatchToolbar
+              items={items}
+              onDownloadAllZip={handleDownloadAllZip}
+              onClearAll={() => {
+                processor.clearAll();
+              }}
+            />
+
+            {items.length > 0 ? (
+              <ul class="file-list" aria-label="Danh sách ảnh đã chọn">
+                {items.map((item) => (
+                  <FileCard
+                    key={item.id}
+                    item={item}
+                    onRemove={(id) => {
+                      processor.removeItem(id);
+                    }}
+                    onApplyRedaction={(id, regions) => {
+                      void processor.applyRedaction(id, regions, { stripIccProfile });
+                    }}
+                  />
+                ))}
+              </ul>
+            ) : null}
+          </>
+        )}
       </main>
 
       <footer class="app-footer">
-        ExifScrub (Giai đoạn 2) · Xử lý tệp 100% cục bộ không máy chủ · Mã nguồn mở MIT
+        ExifScrub (Giai đoạn 3) · Xử lý tệp 100% cục bộ không máy chủ · Mã nguồn mở MIT
       </footer>
     </div>
   );
