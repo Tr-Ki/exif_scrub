@@ -57,8 +57,8 @@ Các chỉ số sẽ được đo tự động và ghi giá trị gốc ngay khi
 
 | Metric | Baseline (GĐ 1) | Direction |
 |---|---|---|
-| Project-wide line coverage | TBD (measured at Phase 1 baseline) | must not fall |
-| Main bundle size (gzipped, excl. lazy WASM/tessdata) | TBD (measured at Phase 1 baseline) | must not grow |
+| Project-wide line coverage | 84.51% (`src/core/**`: 86.65%) | must not fall |
+| Main bundle size (gzipped, excl. lazy WASM/tessdata) | 83.86 kB (budget: 150.00 kB) | must not grow |
 
 ---
 
